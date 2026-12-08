@@ -495,6 +495,16 @@ def update_fair_rent_shares(
 # ==========================================
 # Core Endpoints
 # ==========================================
+@app.get("/")
+def root_status():
+    return {
+        "status": "ok",
+        "service": "RoomMate AI v2.0 FastAPI Backend",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
+
+
 @app.get("/api/health")
 def health_check():
     return {
