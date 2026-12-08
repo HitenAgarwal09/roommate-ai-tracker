@@ -58,7 +58,7 @@ def run_db_migrations():
     """Applies versioned Alembic migrations up to head on startup."""
     backend_dir = Path(__file__).resolve().parents[1]
     alembic_cfg = Config(str(backend_dir / "alembic.ini"))
-    alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    alembic_cfg.set_main_option("script_location", str(backend_dir / "migrations"))
     command.upgrade(alembic_cfg, "head")
 
 
