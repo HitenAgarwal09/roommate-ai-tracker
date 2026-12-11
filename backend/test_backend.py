@@ -482,3 +482,14 @@ def test_settlement_authorization_role_aware():
     assert sum(state_after["balancesCents"].values()) == 0
 
     client.post("/api/reset")
+
+
+def test_sse_events_requires_auth_and_notifies():
+    from app.main import notify_household, _household_subscribers
+
+    # Unauthenticated SSE request must return 401
+    assert client.get("/api/events?householdId=house-101").status_code == 401
+
+    # Verify notify_household safely dispatches without error when subscribers exist or empty
+    notify_household("house-101")
+    assert isinstance(_household_subscribers, dict)

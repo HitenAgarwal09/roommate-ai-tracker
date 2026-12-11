@@ -160,25 +160,61 @@ export function AppProvider({ children }) {
     };
   }, [authSession?.householdId, authSession?.token]);
 
-  // Periodically sync household state so bills/expenses added by other roommates appear automatically
+  const refreshState = () => {
+    if (!backendConnected || !authSession?.token || authSession.token.startsWith('local-') || !authSession?.hasHousehold) {
+      return;
+    }
+    const activeHouseId = authSession?.householdId || household?.id || 'house-101';
+    authFetch(`/api/state?householdId=${encodeURIComponent(activeHouseId)}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (data) applyServerState(data);
+      })
+      .catch(() => {});
+  };
+
+  // Refresh immediately when switching tabs (Dashboard <-> Bills <-> Expenses <-> Chores <-> Eco Hub)
+  useEffect(() => {
+    refreshState();
+  }, [activeTab]);
+
+  // Real-time SSE stream + focus/visibility/backup polling so updates appear with zero reload
   useEffect(() => {
     if (!backendConnected || !authSession?.token || authSession.token.startsWith('local-') || !authSession?.hasHousehold) {
       return undefined;
     }
-    const syncState = () => {
-      const activeHouseId = authSession?.householdId || household?.id || 'house-101';
-      authFetch(`/api/state?householdId=${encodeURIComponent(activeHouseId)}`)
-        .then(res => (res.ok ? res.json() : null))
-        .then(data => {
-          if (data) applyServerState(data);
-        })
-        .catch(() => {});
+    const activeHouseId = authSession?.householdId || household?.id || 'house-101';
+    let eventSource = null;
+
+    try {
+      const sseUrl = `/api/events?householdId=${encodeURIComponent(activeHouseId)}&token=${encodeURIComponent(authSession.token)}`;
+      eventSource = new EventSource(sseUrl);
+      eventSource.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload?.type === 'state_updated') {
+            refreshState();
+          }
+        } catch {
+          // Ignore keepalive or malformed frames
+        }
+      };
+    } catch {
+      // Fallback to focus + interval polling
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refreshState();
     };
-    const timer = setInterval(syncState, 10000);
-    window.addEventListener('focus', syncState);
+    const timer = setInterval(refreshState, 15000);
+    window.addEventListener('focus', refreshState);
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
+      if (eventSource) eventSource.close();
       clearInterval(timer);
-      window.removeEventListener('focus', syncState);
+      window.removeEventListener('focus', refreshState);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [backendConnected, authSession?.householdId, authSession?.token, authSession?.hasHousehold]);
 
@@ -309,6 +345,7 @@ export function AppProvider({ children }) {
           if (saved && saved.id) {
             setBills(prev => prev.map(b => (b.id === tempId ? saved : b)));
           }
+          refreshState();
         })
         .catch(() => {});
     }
@@ -370,7 +407,9 @@ export function AppProvider({ children }) {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'paid', paidById: payerId, actorName: currentUser.name })
-      }).catch(() => {});
+      })
+        .then(() => refreshState())
+        .catch(() => {});
     }
 
     try {
@@ -499,7 +538,9 @@ export function AppProvider({ children }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fromId, toId, amount: Number(amount), paymentMethod, actorName: currentUser.name })
-      }).catch(() => {});
+      })
+        .then(() => refreshState())
+        .catch(() => {});
     }
 
     try {

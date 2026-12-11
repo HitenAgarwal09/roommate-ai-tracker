@@ -9,14 +9,17 @@ Implements:
 - Requirement R11 & NR6: Edit/Delete/Dispute with traceable AuditLog timestamps.
 """
 
+import asyncio
 import time
 import random
 import string
 import secrets
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Optional
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Header
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from .database import Base, engine, get_db, SessionLocal
@@ -51,7 +54,21 @@ from alembic import command
 from alembic.config import Config
 from .services.reminders import build_behaviour_aware_reminders
 from .services.notifications import dispatch_bill_reminders
-from .services.auth import create_access_token, get_current_member
+from .services.auth import create_access_token, decode_access_token, get_current_member
+
+# Real-time SSE subscriber registry keyed by household_id
+_household_subscribers: dict[str, set] = defaultdict(set)
+
+
+def notify_household(household_id: Optional[str]) -> None:
+    """Broadcasts a real-time refresh signal to all SSE clients in the household."""
+    if not household_id:
+        return
+    for loop, queue in list(_household_subscribers.get(household_id, ())):
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, "state_updated")
+        except Exception:
+            pass
 
 
 def run_db_migrations():
@@ -417,6 +434,7 @@ def join_existing_household(
         household_id=household.id,
     )
     db.commit()
+    notify_household(household.id)
     state = build_household_state(household.id, db)
     state["token"] = create_access_token(member.id, member.email, household.id)
     return state
@@ -490,6 +508,7 @@ def update_fair_rent_shares(
         household_id=household_id,
     )
     db.commit()
+    notify_household(household_id)
     return build_household_state(household_id, db)
 
 
@@ -584,6 +603,45 @@ def get_full_state(
     return build_household_state(target_house, db)
 
 
+@app.get("/api/events")
+async def household_events_stream(
+    householdId: str = "house-101",
+    token: str = "",
+    authorization: Optional[str] = Header(default=None),
+):
+    """Server-Sent Events (SSE) stream pushing instant state_updated notices to flatmates."""
+    jwt_token = token.strip()
+    if not jwt_token and authorization and authorization.startswith("Bearer "):
+        jwt_token = authorization.split(" ", 1)[1].strip()
+    if not jwt_token:
+        raise HTTPException(status_code=401, detail="Missing authentication token.")
+    decode_access_token(jwt_token)
+
+    house_key = householdId or "house-101"
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    subscriber = (loop, queue)
+    _household_subscribers[house_key].add(subscriber)
+
+    async def event_generator():
+        try:
+            yield 'data: {"type":"connected"}\n\n'
+            while True:
+                try:
+                    event_name = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield f'data: {{"type":"{event_name}"}}\n\n'
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            _household_subscribers[house_key].discard(subscriber)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 # ==========================================
 # Bills Endpoints (R2, R3, R6, R11)
 # ==========================================
@@ -625,6 +683,7 @@ def create_bill(
     )
     db.commit()
     db.refresh(bill)
+    notify_household(bill.household_id)
     return serialize_bill(bill)
 
 
@@ -681,6 +740,7 @@ def update_bill(
         household_id=bill.household_id,
     )
     db.commit()
+    notify_household(bill.household_id)
     return new_snapshot
 
 
@@ -708,6 +768,7 @@ def delete_bill(
         household_id=bill_house_id,
     )
     db.commit()
+    notify_household(bill_house_id)
     return {"deleted": bill_id}
 
 
@@ -760,6 +821,7 @@ def create_expense(
     )
     db.commit()
     db.refresh(exp)
+    notify_household(exp.household_id)
     return serialize_expense(exp)
 
 
@@ -814,6 +876,7 @@ def update_expense(
         household_id=exp.household_id,
     )
     db.commit()
+    notify_household(exp.household_id)
     return new_snapshot
 
 
@@ -828,6 +891,7 @@ def delete_expense(
     if not exp:
         raise HTTPException(status_code=404, detail="Expense not found")
     prev_snapshot = serialize_expense(exp)
+    exp_house_id = exp.household_id
     db.delete(exp)
     record_audit(
         db,
@@ -837,8 +901,10 @@ def delete_expense(
         actor_name=actorName,
         summary=f"Deleted expense '{prev_snapshot['title']}' (₹{prev_snapshot['amount']:,.2f}).",
         previous_value=prev_snapshot,
+        household_id=exp_house_id,
     )
     db.commit()
+    notify_household(exp_house_id)
     return {"deleted": exp_id}
 
 
@@ -884,6 +950,7 @@ def settle_debt(
     )
     db.commit()
     db.refresh(exp)
+    notify_household(exp.household_id)
     return serialize_expense(exp)
 
 
@@ -923,6 +990,7 @@ def create_chore(
     )
     db.commit()
     db.refresh(chore)
+    notify_household(chore.household_id)
     return serialize_chore(chore)
 
 
@@ -958,6 +1026,7 @@ def toggle_chore(
         ),
     )
     db.commit()
+    notify_household(chore.household_id)
     return serialize_chore(chore)
 
 
@@ -1000,6 +1069,7 @@ def swap_chore(
     )
     db.commit()
     db.refresh(chore)
+    notify_household(chore.household_id)
     return serialize_chore(chore)
 
 
@@ -1028,6 +1098,7 @@ def auto_rotate_chores(
         summary=f"Auto-rotated {len(pending_chores)} pending chores across roommates weighted by lowest recent karma load.",
     )
     db.commit()
+    notify_household(current_member.household_id or "house-101")
     return {"rotated": len(pending_chores), "chores": [serialize_chore(c) for c in pending_chores]}
 
 
@@ -1086,6 +1157,7 @@ def create_pantry_item(
     )
     db.commit()
     db.refresh(item)
+    notify_household(item.household_id)
     return serialize_pantry_item(item)
 
 
@@ -1112,6 +1184,7 @@ def consume_pantry_item(
         household_id=item.household_id,
     )
     db.commit()
+    notify_household(item.household_id)
     return {"status": "consumed", "id": item.id}
 
 
@@ -1138,6 +1211,7 @@ def delete_pantry_item(
         household_id=house_id,
     )
     db.commit()
+    notify_household(house_id)
     return {"deleted": True, "id": item_id}
 
 
