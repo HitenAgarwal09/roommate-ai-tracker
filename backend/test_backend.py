@@ -212,6 +212,24 @@ def test_auth_and_household_invite_flow():
     assert sorted([m["rentSharePercent"] for m in joined_state["roommates"]]) == [50, 50]
     assert any(l["action"] == "JOINED" for l in joined_state["auditLogs"])
 
+    # 5. User A adds an UNPAID utility bill (paidById=None) -> User B must see it in the same flat
+    bill_res = client.post(
+        "/api/bills",
+        headers=headers_a,
+        json={
+            "title": "New Flat Electricity Bill",
+            "category": "Electricity",
+            "amount": 1800.0,
+            "dueDate": "2026-12-15",
+            "status": "pending",
+            "paidById": None,
+            "actorName": "Rohan Sharma",
+        },
+    )
+    assert bill_res.status_code == 200
+    b_state = client.get(f"/api/state?householdId={new_house_id}", headers=headers_b).json()
+    assert any(b["title"] == "New Flat Electricity Bill" for b in b_state["bills"])
+
     client.post("/api/reset")
 
 

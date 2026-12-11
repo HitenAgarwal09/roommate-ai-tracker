@@ -160,6 +160,28 @@ export function AppProvider({ children }) {
     };
   }, [authSession?.householdId, authSession?.token]);
 
+  // Periodically sync household state so bills/expenses added by other roommates appear automatically
+  useEffect(() => {
+    if (!backendConnected || !authSession?.token || authSession.token.startsWith('local-') || !authSession?.hasHousehold) {
+      return undefined;
+    }
+    const syncState = () => {
+      const activeHouseId = authSession?.householdId || household?.id || 'house-101';
+      authFetch(`/api/state?householdId=${encodeURIComponent(activeHouseId)}`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data) applyServerState(data);
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(syncState, 10000);
+    window.addEventListener('focus', syncState);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', syncState);
+    };
+  }, [backendConnected, authSession?.householdId, authSession?.token, authSession?.hasHousehold]);
+
   useEffect(() => {
     if (authSession) {
       localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(authSession));
@@ -259,9 +281,10 @@ export function AppProvider({ children }) {
 
   // Actions: Bills
   const addBill = (newBill) => {
+    const tempId = `bill-${Date.now()}`;
     const bill = {
       ...newBill,
-      id: `bill-${Date.now()}`,
+      id: tempId,
       status: newBill.status || 'pending',
       splitRule: newBill.splitRule || 'equal'
     };
@@ -275,11 +298,19 @@ export function AppProvider({ children }) {
       bill
     );
     if (backendConnected) {
-      authFetch('/api/bills', {
+      const targetHouseId = household?.id || authSession?.householdId || 'house-101';
+      authFetch(`/api/bills?householdId=${encodeURIComponent(targetHouseId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...bill, actorName: currentUser.name })
-      }).catch(() => {});
+      })
+        .then(res => (res.ok ? res.json() : null))
+        .then(saved => {
+          if (saved && saved.id) {
+            setBills(prev => prev.map(b => (b.id === tempId ? saved : b)));
+          }
+        })
+        .catch(() => {});
     }
     showToast(`Bill "${bill.title}" added & recorded in audit history!`, 'success');
   };

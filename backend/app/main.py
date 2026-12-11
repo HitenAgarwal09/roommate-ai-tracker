@@ -596,7 +596,7 @@ def create_bill(
     bill_id = f"bill-{int(time.time() * 1000)}"
     amount_cents = int(round(payload.amount * 100))
     payer = db.query(Member).filter(Member.id == payload.paidById).first() if payload.paidById else None
-    target_house_id = (payer.household_id if payer and payer.household_id else householdId) or "house-101"
+    target_house_id = current_member.household_id or (payer.household_id if payer and payer.household_id else householdId) or "house-101"
     bill = Bill(
         id=bill_id,
         household_id=target_house_id,
@@ -677,6 +677,7 @@ def update_bill(
         ),
         previous_value=prev_snapshot,
         new_value=new_snapshot,
+        household_id=bill.household_id,
     )
     db.commit()
     return new_snapshot
@@ -693,6 +694,7 @@ def delete_bill(
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
     prev_snapshot = serialize_bill(bill)
+    bill_house_id = bill.household_id
     db.delete(bill)
     record_audit(
         db,
@@ -702,6 +704,7 @@ def delete_bill(
         actor_name=actorName,
         summary=f"Deleted bill '{prev_snapshot['title']}' (₹{prev_snapshot['amount']:,.2f}).",
         previous_value=prev_snapshot,
+        household_id=bill_house_id,
     )
     db.commit()
     return {"deleted": bill_id}
@@ -807,6 +810,7 @@ def update_expense(
         ),
         previous_value=prev_snapshot,
         new_value=new_snapshot,
+        household_id=exp.household_id,
     )
     db.commit()
     return new_snapshot
