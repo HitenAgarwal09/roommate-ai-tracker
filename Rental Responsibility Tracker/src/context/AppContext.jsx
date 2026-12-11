@@ -210,10 +210,11 @@ export function AppProvider({ children }) {
     }
   }, [darkMode]);
 
-  // Active current user object
+  // Active current user object (locked to the signed-in account)
   const currentUser = useMemo(() => {
-    return roommates.find(r => r.id === currentUserId) || roommates[0];
-  }, [roommates, currentUserId]);
+    const lockedId = authSession?.user?.id || currentUserId;
+    return roommates.find(r => r.id === lockedId) || authSession?.user || roommates[0];
+  }, [roommates, currentUserId, authSession?.user]);
 
   // Derived financial balances (exact integer-cent arithmetic)
   const balances = useMemo(() => {
@@ -1015,7 +1016,6 @@ export function AppProvider({ children }) {
       dispatchReminderAlerts,
       currentUser,
       currentUserId,
-      setCurrentUserId,
       bills,
       addBill,
       editBill,

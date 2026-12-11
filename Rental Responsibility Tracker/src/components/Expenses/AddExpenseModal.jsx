@@ -5,12 +5,13 @@ import { formatCurrency } from '../../utils/formatters';
 import { computeWeightedSharesCents } from '../../utils/debtSimplifier';
 
 export default function AddExpenseModal({ isOpen, onClose, initialExpense = null }) {
-  const { roommates, currentUser, addExpense, editExpense } = useApp();
+  const { authSession, roommates, currentUser, addExpense, editExpense } = useApp();
+  const accountOwner = authSession?.user || currentUser;
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Groceries');
   const [amount, setAmount] = useState('');
-  const [paidById, setPaidById] = useState(currentUser.id);
+  const [paidById, setPaidById] = useState(accountOwner.id);
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [splitRule, setSplitRule] = useState('equal'); // 'equal' | 'percentage' | 'custom'
   const [notes, setNotes] = useState('');
@@ -22,7 +23,7 @@ export default function AddExpenseModal({ isOpen, onClose, initialExpense = null
       setTitle(initialExpense.title || '');
       setCategory(initialExpense.category || 'Groceries');
       setAmount(String(initialExpense.amount || ''));
-      setPaidById(initialExpense.paidById || currentUser.id);
+      setPaidById(initialExpense.paidById || accountOwner.id);
       setDate(initialExpense.date || new Date().toISOString().split('T')[0]);
       setSplitRule(initialExpense.splitRule || 'equal');
       setNotes(initialExpense.notes || '');
@@ -39,14 +40,14 @@ export default function AddExpenseModal({ isOpen, onClose, initialExpense = null
       setTitle('');
       setCategory('Groceries');
       setAmount('');
-      setPaidById(currentUser.id);
+      setPaidById(accountOwner.id);
       setDate(new Date().toISOString().split('T')[0]);
       setSplitRule('equal');
       setNotes('');
       setSelectedRoommateIds(roommates.map(r => r.id));
       setCustomWeights(Object.fromEntries(roommates.map(r => [r.id, r.rentSharePercent || 25])));
     }
-  }, [initialExpense, isOpen, currentUser.id, roommates]);
+  }, [initialExpense, isOpen, accountOwner.id, roommates]);
 
   if (!isOpen) return null;
 
@@ -198,15 +199,18 @@ export default function AddExpenseModal({ isOpen, onClose, initialExpense = null
               <label className="block text-[12px] font-semibold text-ink-primary mb-1.5">
                 Paid By
               </label>
-              <select
-                value={paidById}
-                onChange={(e) => setPaidById(e.target.value)}
-                className="w-full text-[13px] px-3 py-2.5 rounded-lg border border-ink-primary bg-canvas-bg text-ink-primary focus:outline-none focus:ring-2 focus:ring-signal-orange"
-              >
-                {roommates.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
+              <div className="w-full text-[13px] font-semibold px-3.5 py-2.5 rounded-lg border border-ink-primary bg-surface-muted text-ink-primary flex items-center justify-between">
+                <span className="truncate">
+                  {initialExpense
+                    ? roommates.find((r) => r.id === paidById)?.name || accountOwner.name
+                    : accountOwner.name}
+                </span>
+                {!initialExpense && (
+                  <span className="font-mono text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-orange-tint text-signal-orange shrink-0">
+                    You
+                  </span>
+                )}
+              </div>
             </div>
 
             <div>

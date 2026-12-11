@@ -12,9 +12,7 @@ import {
 export default function Navbar({ onOpenAddExpense }) {
   const {
     household,
-    roommates,
     currentUser,
-    setCurrentUserId,
     activeTab,
     setActiveTab,
     resetToDefaults,
@@ -113,59 +111,29 @@ export default function Navbar({ onOpenAddExpense }) {
                 <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-[#FDFCF9] border-[1.5px] border-[#111111] shadow-[6px_6px_0px_#111111] p-2.5 z-50">
                   <div className="px-3 py-2 border-b border-border-hairline">
                     <p className="font-mono text-[10px] font-bold text-ink-secondary uppercase tracking-wider">
-                      Switch Roommate View
-                    </p>
-                    <p className="text-[11px] text-ink-secondary mt-0.5">
-                      Inspect balances &amp; tasks from any flatmate
+                      Signed In Account
                     </p>
                   </div>
-                  <div className="py-1.5 space-y-1 max-h-60 overflow-y-auto">
-                    {roommates.map((rm) => {
-                      const isCurrent = rm.id === currentUser.id;
-                      return (
-                        <button
-                          key={rm.id}
-                          onClick={() => {
-                            setCurrentUserId(rm.id);
-                            setIsProfileOpen(false);
-                          }}
-                          className={`group w-full flex items-center justify-between p-2 rounded-xl text-left transition-colors ${
-                            isCurrent
-                              ? 'bg-[#FFF0E8] text-[#111111] font-semibold border-[1.5px] border-[#FF5500]'
-                              : 'bg-[#FDFCF9] text-[#111111] border border-transparent hover:bg-[#111111] hover:text-white'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <img
-                              src={rm.avatar}
-                              alt={rm.name}
-                              className="w-7 h-7 rounded-full object-cover border border-ink-primary/20 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{rm.name}</div>
-                              <div
-                                className={`font-mono text-[10px] truncate ${
-                                  isCurrent
-                                    ? 'text-ink-secondary'
-                                    : 'text-ink-secondary group-hover:text-neutral-300'
-                                }`}
-                              >
-                                {rm.room.split(' ')[0]} • {rm.rentSharePercent}% rent
-                              </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                              isCurrent
-                                ? 'bg-[#FF5500] text-white'
-                                : 'bg-[#EFECE6] text-[#FF5500] group-hover:bg-[#FF5500] group-hover:text-white'
-                            }`}
-                          >
-                            {rm.karmaPoints} pts
-                          </span>
-                        </button>
-                      );
-                    })}
+
+                  <div className="my-2 p-2.5 rounded-xl bg-[#FFF0E8] border-[1.5px] border-[#FF5500] flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={currentUser.avatar}
+                        alt={currentUser.name}
+                        className="w-8 h-8 rounded-full object-cover border border-ink-primary/20 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#111111] truncate">
+                          {currentUser.name}
+                        </div>
+                        <div className="font-mono text-[10px] text-[#4A4946] truncate">
+                          {currentUser.room?.split(' ')[0]} • {currentUser.rentSharePercent}% rent
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-[#FF5500] text-white shrink-0">
+                      {currentUser.karmaPoints} pts
+                    </span>
                   </div>
 
                   <div className="pt-2 border-t border-border-hairline space-y-1">

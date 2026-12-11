@@ -717,9 +717,15 @@ def create_expense(
     db: Session = Depends(get_db),
     current_member: Member = Depends(get_current_member),
 ):
+    if payload.paidById and payload.paidById != current_member.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the signed-in account owner can add an expense paid by them.",
+        )
+
     exp_id = f"exp-{int(time.time() * 1000)}"
-    payer = db.query(Member).filter(Member.id == payload.paidById).first()
-    target_house_id = (payer.household_id if payer and payer.household_id else householdId) or "house-101"
+    payer_id = current_member.id
+    target_house_id = (current_member.household_id or householdId) or "house-101"
     all_members = [m.id for m in db.query(Member).filter(Member.household_id == target_house_id).all()]
     split_ids = payload.splitWithIds if payload.splitWithIds else all_members
     date_str = payload.date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -730,7 +736,7 @@ def create_expense(
         title=payload.title,
         category=payload.category,
         amount_cents=int(round(payload.amount * 100)),
-        paid_by_id=payload.paidById,
+        paid_by_id=payer_id,
         date=date_str,
         split_rule=payload.splitRule or "equal",
         split_with_ids=split_ids,
@@ -837,6 +843,12 @@ def settle_debt(
     db: Session = Depends(get_db),
     current_member: Member = Depends(get_current_member),
 ):
+    if current_member.id not in (payload.fromId, payload.toId):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the payer or recipient of this transfer can record this settlement.",
+        )
+
     from_member = db.query(Member).filter(Member.id == payload.fromId).first()
     to_member = db.query(Member).filter(Member.id == payload.toId).first()
     target_house_id = (from_member.household_id if from_member and from_member.household_id else "house-101")

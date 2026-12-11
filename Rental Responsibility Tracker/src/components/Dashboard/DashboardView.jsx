@@ -21,7 +21,9 @@ export default function DashboardView({ onOpenSettleModal }) {
     expenses,
     chores,
     setActiveTab,
-    toggleChore
+    toggleChore,
+    settleDebt,
+    showToast
   } = useApp();
 
   const userBalance = balances[currentUser.id] || 0;
@@ -163,49 +165,99 @@ export default function DashboardView({ onOpenSettleModal }) {
                 </p>
               </div>
             ) : (
-              simplifiedDebts.slice(0, 4).map((debt, idx) => {
-                const fromUser = getRoommate(debt.from);
-                const toUser = getRoommate(debt.to);
-                const initials = fromUser.name
-                  .split(' ')
-                  .map((p) => p[0])
-                  .join('')
-                  .slice(0, 2)
-                  .toUpperCase();
+              [...simplifiedDebts]
+                .sort((a, b) => {
+                  const aFrom = a.fromId || (typeof a.from === 'string' ? a.from : a.from?.id);
+                  const aTo = a.toId || (typeof a.to === 'string' ? a.to : a.to?.id);
+                  const bFrom = b.fromId || (typeof b.from === 'string' ? b.from : b.from?.id);
+                  const bTo = b.toId || (typeof b.to === 'string' ? b.to : b.to?.id);
+                  const aMine = aFrom === currentUser.id || aTo === currentUser.id ? 0 : 1;
+                  const bMine = bFrom === currentUser.id || bTo === currentUser.id ? 0 : 1;
+                  return aMine - bMine;
+                })
+                .slice(0, 4)
+                .map((debt, idx) => {
+                  const fromId = debt.fromId || (typeof debt.from === 'string' ? debt.from : debt.from?.id);
+                  const toId = debt.toId || (typeof debt.to === 'string' ? debt.to : debt.to?.id);
+                  const fromUser = (typeof debt.from === 'object' && debt.from?.name) ? debt.from : getRoommate(fromId);
+                  const toUser = (typeof debt.to === 'object' && debt.to?.name) ? debt.to : getRoommate(toId);
+                  const initials = fromUser.name
+                    .split(' ')
+                    .map((p) => p[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase();
 
-                return (
-                  <div
-                    key={`${debt.from}-${debt.to}-${idx}`}
-                    className="py-4 flex items-center justify-between gap-4"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-surface-muted border border-border-hairline flex items-center justify-center font-mono text-[12px] font-bold text-ink-primary shrink-0">
-                        {initials}
+                  const isPayer = fromId === currentUser.id;
+                  const isRecipient = toId === currentUser.id;
+
+                  const handleRemindPayer = () => {
+                    const upi = currentUser.paymentHandle || currentUser.email || 'UPI';
+                    const msg = `Hey ${fromUser.name.split(' ')[0]}, quick reminder to settle ${formatCurrency(debt.amount)} via UPI (${upi}) on RoomMate AI.`;
+                    navigator.clipboard?.writeText(msg).catch(() => {});
+                    showToast(`Payment reminder copied for ${fromUser.name.split(' ')[0]}!`, 'info');
+                  };
+
+                  return (
+                    <div
+                      key={`${fromId}-${toId}-${idx}`}
+                      className="py-4 flex items-center justify-between gap-4"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-surface-muted border border-border-hairline flex items-center justify-center font-mono text-[12px] font-bold text-ink-primary shrink-0">
+                          {initials}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-semibold text-ink-primary truncate">
+                            {isPayer
+                              ? `You owe ${toUser.name}`
+                              : isRecipient
+                              ? `${fromUser.name} owes you`
+                              : `${fromUser.name} owes ${toUser.name}`}
+                          </p>
+                          <p className="font-mono text-[12px] text-ink-secondary truncate">
+                            {fromUser.room.split(' ')[0]} • Verhoeff verified
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-[14px] font-semibold text-ink-primary truncate">
-                          {fromUser.name} owes {toUser.id === currentUser.id ? 'you' : toUser.name}
-                        </p>
-                        <p className="font-mono text-[12px] text-ink-secondary truncate">
-                          {fromUser.room.split(' ')[0]} • Verhoeff verified
-                        </p>
+
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="font-mono text-[15px] font-bold text-ink-primary mr-1">
+                          {formatCurrency(debt.amount)}
+                        </span>
+                        {isPayer ? (
+                          <button
+                            onClick={() => onOpenSettleModal(debt)}
+                            className="swiss-btn-orange px-3.5 py-1.5 rounded-lg text-[12px] font-semibold"
+                          >
+                            Pay Now
+                          </button>
+                        ) : isRecipient ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleRemindPayer}
+                              className="px-3 py-1.5 rounded-lg border border-border-hairline bg-canvas-bg hover:border-ink-primary text-[12px] font-semibold text-ink-primary transition-colors"
+                            >
+                              Remind
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => settleDebt(fromId, toId, debt.amount, 'UPI Received')}
+                              className="px-3 py-1.5 rounded-lg bg-ink-primary hover:bg-signal-orange text-white text-[12px] font-semibold transition-colors"
+                            >
+                              Received
+                            </button>
+                          </>
+                        ) : (
+                          <span className="font-mono text-[11px] font-semibold px-2.5 py-1 rounded bg-surface-muted text-ink-secondary">
+                            Pending
+                          </span>
+                        )}
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-3.5 shrink-0">
-                      <span className="font-mono text-[15px] font-bold text-ink-primary">
-                        {formatCurrency(debt.amount)}
-                      </span>
-                      <button
-                        onClick={() => onOpenSettleModal(debt)}
-                        className="swiss-btn-orange px-3.5 py-1.5 rounded-lg text-[12px] font-semibold"
-                      >
-                        Settle
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
+                  );
+                })
             )}
           </div>
         </div>

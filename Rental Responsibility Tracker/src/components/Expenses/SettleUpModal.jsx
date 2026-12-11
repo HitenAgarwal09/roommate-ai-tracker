@@ -5,16 +5,18 @@ import { X, IndianRupee, ArrowRight, CheckCircle2 } from 'lucide-react';
 export default function SettleUpModal({ isOpen, onClose, initialData = null }) {
   const { roommates, currentUser, settleDebt } = useApp();
 
-  const [fromId, setFromId] = useState(() => initialData?.from || initialData?.fromId || currentUser.id);
+  const resolveId = (val) => (typeof val === 'string' ? val : val?.id);
+  const [fromId, setFromId] = useState(() => resolveId(initialData?.fromId || initialData?.from) || currentUser.id);
   const [toId, setToId] = useState('');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('GPay / UPI');
 
   useEffect(() => {
-    const startFrom = initialData?.from || initialData?.fromId || currentUser.id;
+    const startFrom = resolveId(initialData?.fromId || initialData?.from) || currentUser.id;
     setFromId(startFrom);
-    if (initialData?.to || initialData?.toId) {
-      setToId(initialData.to || initialData.toId);
+    const targetTo = resolveId(initialData?.toId || initialData?.to);
+    if (targetTo) {
+      setToId(targetTo);
     } else {
       const other = roommates.find(r => r.id !== startFrom);
       setToId(other ? other.id : '');

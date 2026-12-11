@@ -83,6 +83,19 @@ def test_explainable_ai_insights_endpoint():
 
 def test_crud_and_audit_log_traceability():
     headers = get_auth_headers()
+    # Account owner (rm-1) cannot log an expense as paid by another roommate (rm-2)
+    forbidden_res = client.post(
+        "/api/expenses",
+        headers=headers,
+        json={
+            "title": "Unauthorized Other Payer",
+            "category": "Household",
+            "amount": 500.0,
+            "paidById": "rm-2",
+        },
+    )
+    assert forbidden_res.status_code == 403
+
     create_res = client.post(
         "/api/expenses",
         headers=headers,
@@ -90,11 +103,11 @@ def test_crud_and_audit_log_traceability():
             "title": "Bajaj Winter Room Heater",
             "category": "Household",
             "amount": 2200.0,
-            "paidById": "rm-2",
+            "paidById": "rm-1",
             "splitRule": "percentage",
             "customWeights": {"rm-1": 24, "rm-2": 20, "rm-3": 19, "rm-4": 19, "rm-5": 18},
             "notes": "Shared living room heater",
-            "actorName": "Yuvraj Singh",
+            "actorName": "Aditya Kumar Mishra",
         },
     )
     assert create_res.status_code == 200
@@ -428,3 +441,26 @@ def test_alembic_migrations_applied():
         row = conn.execute(text("SELECT version_num FROM alembic_version")).fetchone()
     assert row is not None
     assert row[0] == "0001_initial_schema"
+
+
+def test_settlement_authorization_role_aware():
+    headers_rm1 = get_auth_headers("aditya.12502927@lpu.in", "lpu2026")
+    # Third-party rm-1 cannot record a settlement between rm-2 and rm-3
+    forbidden = client.post(
+        "/api/settle",
+        headers=headers_rm1,
+        json={"fromId": "rm-2", "toId": "rm-3", "amount": 100.0, "paymentMethod": "UPI"},
+    )
+    assert forbidden.status_code == 403
+
+    # Recipient rm-1 can record a settlement owed to them by rm-2
+    ok = client.post(
+        "/api/settle",
+        headers=headers_rm1,
+        json={"fromId": "rm-2", "toId": "rm-1", "amount": 100.0, "paymentMethod": "UPI Received"},
+    )
+    assert ok.status_code == 200
+    state_after = client.get("/api/state?householdId=house-101", headers=headers_rm1).json()
+    assert sum(state_after["balancesCents"].values()) == 0
+
+    client.post("/api/reset")
