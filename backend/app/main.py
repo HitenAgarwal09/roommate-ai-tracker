@@ -341,6 +341,7 @@ def create_new_household(
         wifi_password=payload.wifiPassword or "welcome2026",
     )
     db.add(household)
+    db.flush()
 
     member.household_id = house_id
     member.is_organiser = True

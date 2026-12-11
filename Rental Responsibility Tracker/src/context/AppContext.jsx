@@ -893,8 +893,8 @@ export function AppProvider({ children }) {
           roomSqFt: Number(roomSqFt) || 200
         })
       });
-      const stateData = await res.json();
-      if (!res.ok) throw new Error(stateData.detail || 'Could not create flat.');
+      const stateData = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(stateData?.detail || `Could not create flat (HTTP ${res.status}).`);
       applyServerState(stateData);
       const updatedMember = stateData.roommates.find(r => r.id === authSession.user.id) || authSession.user;
       setCurrentUserId(updatedMember.id);
@@ -964,8 +964,8 @@ export function AppProvider({ children }) {
           roomSqFt: Number(roomSqFt) || 175
         })
       });
-      const stateData = await res.json();
-      if (!res.ok) throw new Error(stateData.detail || 'Invalid invite code.');
+      const stateData = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(stateData?.detail || `Invalid invite code (HTTP ${res.status}).`);
       applyServerState(stateData);
       const updatedMember = stateData.roommates.find(r => r.id === authSession.user.id) || authSession.user;
       setCurrentUserId(updatedMember.id);
