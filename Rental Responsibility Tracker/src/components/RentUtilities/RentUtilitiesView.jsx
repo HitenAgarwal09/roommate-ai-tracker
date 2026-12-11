@@ -29,6 +29,7 @@ export default function RentUtilitiesView({ onOpenAddBill }) {
   const [filter, setFilter] = useState('all'); // 'all', 'pending', 'overdue', 'paid'
   const [sentAlerts, setSentAlerts] = useState(false);
   const [isDispatching, setIsDispatching] = useState(false);
+  const [dispatchResult, setDispatchResult] = useState(null);
 
   const getCategoryIcon = (category) => {
     switch (category?.toLowerCase()) {
@@ -65,7 +66,8 @@ export default function RentUtilitiesView({ onOpenAddBill }) {
   const handleDispatchAlerts = async () => {
     setIsDispatching(true);
     try {
-      await dispatchReminderAlerts();
+      const res = await dispatchReminderAlerts();
+      setDispatchResult(res);
       setSentAlerts(true);
     } catch (err) {
       showToast(err.message || 'Failed to dispatch alerts.', 'error');
@@ -235,6 +237,59 @@ export default function RentUtilitiesView({ onOpenAddBill }) {
               {isDispatching ? 'Dispatching Alerts...' : sentAlerts ? 'Alerts Dispatched ✓' : 'Dispatch Email Alerts'}
             </span>
           </button>
+
+          {dispatchResult && (
+            <div className="mt-4 p-3.5 rounded-xl bg-canvas-bg border border-border-hairline space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] font-mono">
+                <span className="font-bold uppercase text-ink-primary">
+                  Mode: {dispatchResult.mode}
+                </span>
+                <span className={dispatchResult.configured ? 'text-ink-primary font-semibold' : 'text-signal-orange font-semibold'}>
+                  {dispatchResult.configured
+                    ? `${dispatchResult.dispatchedCount} sent`
+                    : 'Not configured for live SMTP/Resend'}
+                </span>
+              </div>
+
+              {!dispatchResult.configured && (
+                <p className="text-[11px] text-ink-secondary leading-relaxed">
+                  Add <code className="font-mono text-ink-primary">RESEND_API_KEY</code> (or <code className="font-mono text-ink-primary">SMTP_HOST</code>) in Render Environment to send automatic emails, or use 1-click links below:
+                </p>
+              )}
+
+              {dispatchResult.results?.length > 0 && (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto pt-1">
+                  {dispatchResult.results.slice(0, 5).map((r, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate text-ink-primary font-medium">
+                        {r.memberName?.split(' ')[0]} ({r.email})
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {r.mailtoLink && (
+                          <a
+                            href={r.mailtoLink}
+                            className="px-2 py-0.5 rounded border border-ink-primary bg-surface-card hover:bg-ink-primary hover:text-white font-mono text-[10px]"
+                          >
+                            Mail
+                          </a>
+                        )}
+                        {r.whatsappLink && (
+                          <a
+                            href={r.whatsappLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2 py-0.5 rounded bg-orange-tint text-signal-orange border border-signal-orange/40 font-mono text-[10px] font-bold"
+                          >
+                            WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Right Card: 03 / LEDGER Utility Bills */}

@@ -807,8 +807,20 @@ export function AppProvider({ children }) {
       if (result.auditLog) {
         setAuditLogs(prev => [result.auditLog, ...prev]);
       }
-      const modeLabel = result.mode === 'smtp' ? 'via SMTP' : 'via local email outbox';
-      showToast(`Dispatched ${result.dispatchedCount} email alerts ${modeLabel}.`, 'success');
+      if (!result.configured) {
+        showToast(
+          `Saved ${result.dispatchedCount} alerts to outbox. Add RESEND_API_KEY or SMTP_HOST on Render to send real emails.`,
+          'info'
+        );
+      } else if (result.failedCount > 0 && result.dispatchedCount === 0) {
+        showToast(
+          `Email delivery failed (${result.results?.[0]?.error || 'check provider config'}). Use WhatsApp/Mail links below.`,
+          'error'
+        );
+      } else {
+        const provider = result.mode === 'resend' ? 'Resend' : 'SMTP';
+        showToast(`Sent ${result.dispatchedCount} real email alerts via ${provider}!`, 'success');
+      }
       return result;
     }
 

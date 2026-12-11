@@ -1356,7 +1356,10 @@ def dispatch_reminders_endpoint(
     unpaid_bills = [serialize_bill(b) for b in bill_query.all()]
 
     reminders = build_behaviour_aware_reminders(unpaid_bills, members)
-    dispatch_summary = dispatch_bill_reminders(reminders, household.name)
+    try:
+        dispatch_summary = dispatch_bill_reminders(reminders, household.name)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Email delivery error: {exc}")
 
     audit = record_audit(
         db,

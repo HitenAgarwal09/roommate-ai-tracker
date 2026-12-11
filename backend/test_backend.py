@@ -447,8 +447,35 @@ def test_reminder_email_dispatch_endpoint(monkeypatch):
     assert smtp_res.status_code == 200
     smtp_body = smtp_res.json()
     assert smtp_body["mode"] == "smtp"
+    assert smtp_body["configured"] is True
     assert smtp_body["dispatchedCount"] == len(sent_messages)
     assert smtp_body["results"][0]["status"] == "sent"
+
+    # 3. Resend HTTPS API mode when RESEND_API_KEY is configured
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_123")
+
+    class FakeResp:
+        status_code = 200
+        text = '{"id":"email_123"}'
+
+    resend_calls = []
+
+    def fake_httpx_post(url, headers=None, json=None, timeout=10.0):
+        resend_calls.append((url, json["to"], json["subject"]))
+        return FakeResp()
+
+    monkeypatch.setattr("app.services.notifications.httpx.post", fake_httpx_post)
+    resend_res = client.post(
+        "/api/reminders/dispatch",
+        headers=headers,
+        json={"householdId": "house-101", "actorName": "Aditya Kumar Mishra"},
+    )
+    assert resend_res.status_code == 200
+    resend_body = resend_res.json()
+    assert resend_body["mode"] == "resend"
+    assert resend_body["configured"] is True
+    assert resend_body["dispatchedCount"] == len(resend_calls)
 
 
 def test_alembic_migrations_applied():
