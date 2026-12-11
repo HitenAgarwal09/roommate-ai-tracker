@@ -129,6 +129,7 @@ def seed_database(db: Session, force_reset: bool = False):
         wifi_password="lpu_ai_roommates_2026",
     )
     db.add(household)
+    db.flush()
 
     members = [
         Member(
@@ -220,6 +221,7 @@ def seed_database(db: Session, force_reset: bool = False):
     for m in members:
         m.password_hash = default_pw
     db.add_all(members)
+    db.flush()
 
     bills = [
         Bill(
