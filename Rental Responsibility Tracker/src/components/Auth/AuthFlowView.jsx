@@ -129,9 +129,6 @@ export default function AuthFlowView() {
           <span className="font-display text-[18px] font-semibold tracking-[-0.01em] text-ink-primary">
             RoomMate AI
           </span>
-          <span className="font-mono text-[11px] font-bold tracking-[0.04em] bg-surface-muted text-ink-secondary px-2 py-1 rounded">
-            v2.0
-          </span>
         </div>
 
         {rightContent}
@@ -374,7 +371,7 @@ export default function AuthFlowView() {
         </main>
 
         <footer className="py-5 text-center font-mono text-[12px] text-ink-secondary">
-          RoomMate AI v2.0 • Protected Household Isolation
+          RoomMate AI • Protected Household Isolation
         </footer>
       </div>
     );

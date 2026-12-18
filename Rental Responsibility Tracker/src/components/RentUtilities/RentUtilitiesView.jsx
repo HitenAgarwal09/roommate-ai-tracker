@@ -57,11 +57,14 @@ export default function RentUtilitiesView({ onOpenAddBill }) {
     return bill.status === filter;
   });
 
-  const rentBill = bills.find((b) => b.category === 'Rent') || {
-    amount: household.monthlyRent,
-    dueDate: '2026-11-05',
-    status: 'paid',
-  };
+  const rentBill =
+    bills.find((b) => b.category === 'Rent' && b.status !== 'paid') ||
+    bills.find((b) => b.category === 'Rent') || {
+      amount: household.monthlyRent,
+      dueDate: '2026-11-05',
+      status: 'paid',
+    };
+  const rentPaidBy = roommates.find((rm) => rm.id === rentBill.paidById);
 
   const handleDispatchAlerts = async () => {
     setIsDispatching(true);
@@ -132,14 +135,35 @@ export default function RentUtilitiesView({ onOpenAddBill }) {
                   Cycle Status
                 </div>
                 <div className="text-[12px] font-semibold text-ink-primary">
-                  Due {formatDate(rentBill.dueDate)} • Auto-Verified
+                  Due {formatDate(rentBill.dueDate)} •{' '}
+                  {rentBill.status === 'paid'
+                    ? rentPaidBy
+                      ? `Paid by ${rentPaidBy.name.split(' ')[0]}`
+                      : 'Settled'
+                    : rentBill.status === 'overdue'
+                    ? 'Overdue'
+                    : 'Pending Payment'}
                 </div>
               </div>
             </div>
 
+            {rentBill.id && rentBill.status !== 'paid' ? (
+              <button
+                onClick={() => markBillPaid(rentBill.id)}
+                className="swiss-btn-orange inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-semibold"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                Pay Rent (Mark Paid)
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ink-primary text-white font-mono text-[11px] font-bold uppercase">
+                ✓ Rent Paid
+              </span>
+            )}
+
             <button
               onClick={onOpenAddBill}
-              className="swiss-btn-orange inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-ink-primary bg-surface-card hover:bg-ink-primary hover:text-white text-[13px] font-semibold text-ink-primary transition-colors"
             >
               <Plus className="w-4 h-4" />
               Add Bill

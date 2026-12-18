@@ -142,7 +142,7 @@ export default function App() {
       <footer className="mt-auto border-t border-border-hairline bg-canvas-bg py-5">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 font-mono text-[12px] text-ink-secondary">
           <div>
-            <span className="font-bold text-ink-primary">RoomMate AI v2.0</span>
+            <span className="font-bold text-ink-primary">RoomMate AI</span>
             <span className="mx-2">•</span>
             <span>{household.name}</span>
           </div>

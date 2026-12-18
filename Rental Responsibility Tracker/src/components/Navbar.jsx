@@ -49,9 +49,6 @@ export default function Navbar({ onOpenAddExpense }) {
             <span className="font-display text-[17px] font-bold tracking-tight text-ink-primary">
               RoomMate AI
             </span>
-            <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-surface-muted text-ink-secondary">
-              v2.0
-            </span>
           </div>
 
           {/* Center: Clean Pill Navigation (Desktop) */}
