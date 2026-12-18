@@ -128,35 +128,46 @@ export function AppProvider({ children }) {
     return fetch(url, { ...options, headers });
   };
 
-  // Check backend availability via /api/health and hydrate /api/state when authenticated
+  // Check backend availability via /api/health (with retries for Render cold starts) and hydrate /api/state when authenticated
   useEffect(() => {
     let mounted = true;
-    fetch('/api/health')
-      .then(res => {
-        if (!res.ok) throw new Error('Backend offline');
-        if (mounted) setBackendConnected(true);
-        if (authSession?.token && !authSession.token.startsWith('local-') && authSession?.hasHousehold) {
-          const activeHouseId = authSession?.householdId || household?.id || 'house-101';
-          return authFetch(`/api/state?householdId=${encodeURIComponent(activeHouseId)}`);
-        }
-        return null;
-      })
-      .then(res => {
-        if (!res) return null;
-        if (res.status === 401) {
-          if (mounted) setAuthSession(null);
+    let retryTimer = null;
+
+    const checkHealthAndHydrate = (attempt = 0) => {
+      fetch('/api/health')
+        .then(res => {
+          if (!res.ok) throw new Error('Backend offline');
+          if (mounted) setBackendConnected(true);
+          if (authSession?.token && !authSession.token.startsWith('local-') && authSession?.hasHousehold) {
+            const activeHouseId = authSession?.householdId || household?.id || 'house-101';
+            return authFetch(`/api/state?householdId=${encodeURIComponent(activeHouseId)}`);
+          }
           return null;
-        }
-        return res.ok ? res.json() : null;
-      })
-      .then(data => {
-        if (mounted && data) applyServerState(data);
-      })
-      .catch(() => {
-        if (mounted) setBackendConnected(false);
-      });
+        })
+        .then(res => {
+          if (!res) return null;
+          if (res.status === 401) {
+            if (mounted) setAuthSession(null);
+            return null;
+          }
+          return res.ok ? res.json() : null;
+        })
+        .then(data => {
+          if (mounted && data) applyServerState(data);
+        })
+        .catch(() => {
+          if (!mounted) return;
+          setBackendConnected(false);
+          if (attempt < 5) {
+            retryTimer = setTimeout(() => checkHealthAndHydrate(attempt + 1), 4000);
+          }
+        });
+    };
+
+    checkHealthAndHydrate(0);
     return () => {
       mounted = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [authSession?.householdId, authSession?.token]);
 
@@ -836,13 +847,17 @@ export function AppProvider({ children }) {
 
   // Authentication & Group Onboarding Actions (Requirements R1, NR2, NR5)
   const loginUser = async (email, password) => {
-    if (backendConnected) {
+    try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
       });
-      const data = await res.json();
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error('__BACKEND_UNREACHABLE__');
+      }
+      const data = await res.json().catch(() => ({}));
+      setBackendConnected(true);
       if (!res.ok) {
         throw new Error(data.detail || 'Invalid email or password.');
       }
@@ -864,11 +879,17 @@ export function AppProvider({ children }) {
       }
       showToast(`Welcome back, ${data.user.name}!`, 'success');
       return data;
+    } catch (err) {
+      if (err?.message !== '__BACKEND_UNREACHABLE__' && !(err instanceof TypeError)) {
+        throw err;
+      }
     }
 
-    // Local fallback if backend offline
+    // Local fallback only when backend is truly offline / waking up
     const match = INITIAL_ROOMMATES.find(r => r.email.toLowerCase() === email.trim().toLowerCase());
-    if (!match) throw new Error('Account not found. Try creating a new account or using an LPU demo profile.');
+    if (!match) {
+      throw new Error('Server is waking up or unreachable. Please wait a few seconds and try again, or use an LPU demo profile.');
+    }
     setHousehold(INITIAL_HOUSEHOLD);
     setRoommates(INITIAL_ROOMMATES);
     setCurrentUserId(match.id);
@@ -883,13 +904,17 @@ export function AppProvider({ children }) {
   };
 
   const signupUser = async ({ name, email, password, phone, paymentHandle }) => {
-    if (backendConnected) {
+    try {
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password, phone, paymentHandle })
       });
-      const data = await res.json();
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error('__BACKEND_UNREACHABLE__');
+      }
+      const data = await res.json().catch(() => ({}));
+      setBackendConnected(true);
       if (!res.ok) {
         throw new Error(data.detail || 'Could not create account.');
       }
@@ -902,6 +927,10 @@ export function AppProvider({ children }) {
       setCurrentUserId(data.user.id);
       showToast(`Account created for ${data.user.name}! Now create or join your flat.`, 'success');
       return data;
+    } catch (err) {
+      if (err?.message !== '__BACKEND_UNREACHABLE__' && !(err instanceof TypeError)) {
+        throw err;
+      }
     }
 
     const newUser = {
@@ -932,7 +961,7 @@ export function AppProvider({ children }) {
 
   const createNewHousehold = async ({ name, address, monthlyRent, wifiName, room, roomSqFt }) => {
     if (!authSession?.user) throw new Error('Please sign in first.');
-    if (backendConnected) {
+    if (backendConnected || (authSession?.token && !authSession.token.startsWith('local-'))) {
       const res = await authFetch('/api/households/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1006,7 +1035,7 @@ export function AppProvider({ children }) {
 
   const joinHouseholdByCode = async ({ inviteCode, room, roomSqFt }) => {
     if (!authSession?.user) throw new Error('Please sign in first.');
-    if (backendConnected) {
+    if (backendConnected || (authSession?.token && !authSession.token.startsWith('local-'))) {
       const res = await authFetch('/api/households/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
