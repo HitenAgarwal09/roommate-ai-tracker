@@ -14,10 +14,11 @@ import { formatRelativeDays } from '../../utils/formatters';
 export default function SustainabilityView() {
   const {
     pantryItems,
+    bills,
+    chores,
     currentUser,
     addPantryItem,
     consumePantryItem,
-    ecoMetrics,
     showToast
   } = useApp();
 
@@ -52,11 +53,90 @@ export default function SustainabilityView() {
     return <Package className="w-4 h-4 text-ink-primary" />;
   };
 
-  const electricityUsed = ecoMetrics?.electricityKwh ?? 385;
-  const electricityTarget = ecoMetrics?.electricityTarget ?? 320;
-  const waterUsed = ecoMetrics?.waterLiters ?? 3800;
-  const waterTarget = ecoMetrics?.waterTarget ?? 4200;
-  const recyclingPct = ecoMetrics?.recyclingPercent ?? 74;
+  // 1. Dynamic Zero-Waste Meal Suggestion from live pantryItems (sorted by soonest expiry)
+  const sortedPantry = [...pantryItems].sort((a, b) =>
+    String(a.expiresOn || '9999-12-31').localeCompare(String(b.expiresOn || '9999-12-31'))
+  );
+  const expiringSoon = sortedPantry.slice(0, 2);
+  const pantryNamesLower = sortedPantry.map((i) => i.name.toLowerCase()).join(' ');
+
+  const suggestMealFromPantry = () => {
+    if (sortedPantry.length === 0) {
+      return {
+        hasItems: false,
+        matchPct: 0,
+        title: 'No Pantry Items Tracked Yet',
+        subtitle: 'Add shared groceries in Expiry Telemetry below to generate zero-waste meal ideas.'
+      };
+    }
+    const itemLabels = expiringSoon.map((i) => i.name).join(' & ');
+    if (pantryNamesLower.includes('palak') || pantryNamesLower.includes('paneer')) {
+      return {
+        hasItems: true,
+        matchPct: 98,
+        title: 'Cook Dhaba-Style Palak Paneer & Rotis Tonight',
+        subtitle: `Prioritizes soon-to-expire ${itemLabels} from your flat pantry.`
+      };
+    }
+    if (pantryNamesLower.includes('egg') || pantryNamesLower.includes('bread') || pantryNamesLower.includes('milk')) {
+      return {
+        hasItems: true,
+        matchPct: 94,
+        title: 'Quick Masala Omelette, Toast & Chai Tonight',
+        subtitle: `Uses expiring ${itemLabels} before spoilage.`
+      };
+    }
+    if (pantryNamesLower.includes('rice') || pantryNamesLower.includes('potato') || pantryNamesLower.includes('onion') || pantryNamesLower.includes('tomato')) {
+      return {
+        hasItems: true,
+        matchPct: 92,
+        title: 'One-Pot Masala Khichdi / Pulao & Raita Tonight',
+        subtitle: `Uses expiring ${itemLabels} from your shared kitchen.`
+      };
+    }
+    return {
+      hasItems: true,
+      matchPct: 90,
+      title: `Zero-Waste Flat Stir-Fry with ${expiringSoon[0].name}`,
+      subtitle: `Prioritizes soon-to-expire ${itemLabels} (${sortedPantry.length} pantry items tracked).`
+    };
+  };
+
+  const mealSuggestion = suggestMealFromPantry();
+
+  // 2. Live Resource Benchmarks from household bills & chores (no static demo values)
+  const electricitySpend = bills
+    .filter((b) => b.category?.toLowerCase().includes('electric'))
+    .reduce((sum, b) => sum + Number(b.amount || 0), 0);
+  const electricityBudget = 3500;
+  const electricityPctDiff = electricitySpend > 0
+    ? Math.round(((electricitySpend - electricityBudget) / electricityBudget) * 100)
+    : 0;
+
+  const waterSpend = bills
+    .filter((b) => b.category?.toLowerCase().includes('water'))
+    .reduce((sum, b) => sum + Number(b.amount || 0), 0);
+  const waterBudget = 1000;
+  const waterPctDiff = waterSpend > 0
+    ? Math.round(((waterSpend - waterBudget) / waterBudget) * 100)
+    : 0;
+
+  const totalChores = chores.length;
+  const completedChores = chores.filter((c) => c.status === 'completed').length;
+  const choreCompletionPct = totalChores > 0 ? Math.round((completedChores / totalChores) * 100) : 0;
+
+  const ecoScore = Math.min(
+    100,
+    Math.max(
+      0,
+      Math.round(
+        50 +
+          (choreCompletionPct * 0.3) +
+          (electricitySpend > 0 && electricitySpend <= electricityBudget ? 10 : 0) +
+          (waterSpend > 0 && waterSpend <= waterBudget ? 10 : 0)
+      )
+    )
+  );
 
   return (
     <div className="space-y-6">
@@ -67,29 +147,40 @@ export default function SustainabilityView() {
             <span className="font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-secondary">
               SDG 12 • Zero-Waste Chef
             </span>
-            <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded bg-surface-muted border border-border-hairline text-ink-primary">
-              AI Recipe Match: 98%
-            </span>
+            {mealSuggestion.hasItems && (
+              <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded bg-surface-muted border border-border-hairline text-ink-primary">
+                Pantry Match: {mealSuggestion.matchPct}%
+              </span>
+            )}
           </div>
 
           <h1 className="font-display text-[20px] sm:text-[22px] font-bold text-ink-primary">
-            Cook Dhaba-Style Palak Paneer &amp; Rotis Tonight
+            {mealSuggestion.title}
           </h1>
           <p className="text-[13px] text-ink-secondary">
-            Uses expiring <strong className="text-ink-primary">Fresh Palak &amp; Malai Paneer</strong> — Saves{' '}
-            <strong className="font-mono text-ink-primary">~₹1,800/mo</strong>
+            {mealSuggestion.subtitle}
           </p>
         </div>
 
-        <button
-          onClick={() =>
-            showToast('Recipe pinned to flat kitchen chat — saves expiring pantry items tonight!', 'success')
-          }
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-card border-[1.5px] border-ink-primary shadow-[3px_3px_0px_#111111] hover:bg-signal-orange hover:text-white text-[13px] font-semibold text-ink-primary transition-colors self-start md:self-auto shrink-0"
-        >
-          <ChefHat className="w-4 h-4" />
-          <span>Cook This Tonight</span>
-        </button>
+        {mealSuggestion.hasItems ? (
+          <button
+            onClick={() =>
+              showToast(`Pinned "${mealSuggestion.title}" for tonight!`, 'success')
+            }
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-card border-[1.5px] border-ink-primary shadow-[3px_3px_0px_#111111] hover:bg-signal-orange hover:text-white text-[13px] font-semibold text-ink-primary transition-colors self-start md:self-auto shrink-0"
+          >
+            <ChefHat className="w-4 h-4" />
+            <span>Cook This Tonight</span>
+          </button>
+        ) : (
+          <button
+            onClick={() => setIsAddOpen(true)}
+            className="swiss-btn-orange inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-semibold self-start md:self-auto shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Pantry Item</span>
+          </button>
+        )}
       </div>
 
       {/* Optional Add Pantry Item Inline Form */}
@@ -221,8 +312,10 @@ export default function SustainabilityView() {
           </div>
 
           <div className="pt-4 mt-4 border-t border-border-hairline flex items-center justify-between text-[12px]">
-            <span className="text-ink-secondary">Waste-prevention streak</span>
-            <span className="font-mono font-bold text-ink-primary">14 DAYS • ₹0 LOST</span>
+            <span className="text-ink-secondary">Active pantry telemetry</span>
+            <span className="font-mono font-bold text-ink-primary">
+              {pantryItems.length} ITEMS TRACKED
+            </span>
           </div>
         </div>
 
@@ -246,21 +339,27 @@ export default function SustainabilityView() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[13px]">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-ink-primary">Electricity</span>
-                    <span className="font-mono text-[11px] font-bold text-signal-orange">+17%</span>
+                    <span className="font-semibold text-ink-primary">Electricity Spend</span>
+                    {electricitySpend > 0 && (
+                      <span className={`font-mono text-[11px] font-bold ${electricityPctDiff > 0 ? 'text-signal-orange' : 'text-ink-secondary'}`}>
+                        {electricityPctDiff >= 0 ? `+${electricityPctDiff}%` : `${electricityPctDiff}%`}
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono font-bold text-ink-primary">
-                    {electricityUsed} / {electricityTarget} kWh
+                    ₹{electricitySpend.toLocaleString('en-IN')} / ₹{electricityBudget.toLocaleString('en-IN')}
                   </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-muted overflow-hidden">
                   <div
-                    style={{ width: `${Math.min(100, Math.round((electricityUsed / electricityTarget) * 85))}%` }}
-                    className="h-full rounded-full bg-signal-orange"
+                    style={{ width: `${electricitySpend > 0 ? Math.min(100, Math.round((electricitySpend / electricityBudget) * 100)) : 0}%` }}
+                    className={`h-full rounded-full ${electricitySpend > electricityBudget ? 'bg-signal-orange' : 'bg-ink-primary'}`}
                   />
                 </div>
                 <p className="text-[12px] text-ink-secondary">
-                  AC peak-hour usage exceeded flat target by 65 kWh
+                  {electricitySpend > 0
+                    ? `Live total from your flat's Electricity bills vs. ₹${electricityBudget.toLocaleString('en-IN')} target`
+                    : 'No Electricity bills logged for this flat yet'}
                 </p>
               </div>
 
@@ -268,45 +367,49 @@ export default function SustainabilityView() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[13px]">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-ink-primary">Water Conservation</span>
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-canvas-bg border border-border-hairline text-ink-secondary">
-                      -8% under target
-                    </span>
+                    <span className="font-semibold text-ink-primary">Water &amp; RO Spend</span>
+                    {waterSpend > 0 && (
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-canvas-bg border border-border-hairline text-ink-secondary">
+                        {waterPctDiff >= 0 ? `+${waterPctDiff}%` : `${waterPctDiff}%`} vs target
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono font-bold text-ink-primary">
-                    {waterUsed.toLocaleString('en-IN')} / {waterTarget.toLocaleString('en-IN')} L
+                    ₹{waterSpend.toLocaleString('en-IN')} / ₹{waterBudget.toLocaleString('en-IN')}
                   </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-muted overflow-hidden">
                   <div
-                    style={{ width: `${Math.min(100, Math.round((waterUsed / waterTarget) * 100))}%` }}
+                    style={{ width: `${waterSpend > 0 ? Math.min(100, Math.round((waterSpend / waterBudget) * 100)) : 0}%` }}
                     className="h-full rounded-full bg-ink-primary"
                   />
                 </div>
                 <p className="text-[12px] text-ink-secondary">
-                  400 L saved vs. monthly municipal allocation
+                  {waterSpend > 0
+                    ? `Live total from your flat's Water bills`
+                    : 'No Water bills logged for this flat yet'}
                 </p>
               </div>
 
-              {/* Recycling Diversion */}
+              {/* Chore & Eco Completion */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[13px]">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-ink-primary">Recycling Diversion</span>
+                    <span className="font-semibold text-ink-primary">Chore &amp; Waste Rota</span>
                     <span className="font-mono text-[11px] font-semibold uppercase text-ink-secondary">
-                      On Track
+                      {completedChores}/{totalChores} Done
                     </span>
                   </div>
-                  <span className="font-mono font-bold text-ink-primary">{recyclingPct}%</span>
+                  <span className="font-mono font-bold text-ink-primary">{choreCompletionPct}%</span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-muted overflow-hidden">
                   <div
-                    style={{ width: `${recyclingPct}%` }}
+                    style={{ width: `${choreCompletionPct}%` }}
                     className="h-full rounded-full bg-ink-primary"
                   />
                 </div>
                 <p className="text-[12px] text-ink-secondary">
-                  Dry waste &amp; compostables separated before pickup
+                  Calculated from your flat&apos;s completed vs. pending chores
                 </p>
               </div>
             </div>
@@ -314,7 +417,7 @@ export default function SustainabilityView() {
 
           <div className="pt-4 mt-5 border-t border-border-hairline flex items-center justify-between text-[12px]">
             <span className="text-ink-secondary">SDG 11 Eco Score</span>
-            <span className="font-mono font-bold text-ink-primary">86 / 100 PTS</span>
+            <span className="font-mono font-bold text-ink-primary">{ecoScore} / 100 PTS</span>
           </div>
         </div>
       </div>
