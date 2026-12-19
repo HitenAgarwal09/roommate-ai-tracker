@@ -16,6 +16,9 @@ export default function AIInsightsView() {
     authSession,
     roommates,
     household,
+    bills,
+    expenses,
+    simplifiedDebts,
     updateFairRentShares,
     addExpense,
     setActiveTab,
@@ -32,8 +35,9 @@ export default function AIInsightsView() {
       authSession?.token && !authSession.token.startsWith('local-')
         ? { Authorization: `Bearer ${authSession.token}` }
         : {};
+    const houseId = household?.id || 'house-101';
     fetch(
-      `/api/ai/insights?winterColdSnap=${winterColdSnap}&acUsageLevel=${encodeURIComponent(acUsageLevel)}`,
+      `/api/ai/insights?winterColdSnap=${winterColdSnap}&acUsageLevel=${encodeURIComponent(acUsageLevel)}&householdId=${encodeURIComponent(houseId)}`,
       { headers }
     )
       .then((res) => (res.ok ? res.json() : null))
@@ -41,43 +45,25 @@ export default function AIInsightsView() {
         if (data) setBackendAI(data);
       })
       .catch(() => {});
-  }, [winterColdSnap, acUsageLevel]);
+  }, [winterColdSnap, acUsageLevel, household?.id, bills.length, expenses.length, authSession?.token]);
 
-  const baselineLastMonth = 4850.0;
-  const baselineMovingAvg3M = 4540.0;
-  const projectedUtilityNextMonth =
-    backendAI?.forecasts?.utilities?.predictedNextMonth ?? (winterColdSnap ? 5750.0 : 4900.0);
-  const statedRangeLower =
-    backendAI?.forecasts?.utilities?.statedRange?.lower ??
-    Math.round((projectedUtilityNextMonth - 420.0) * 100) / 100;
-  const statedRangeUpper =
-    backendAI?.forecasts?.utilities?.statedRange?.upper ??
-    Math.round((projectedUtilityNextMonth + 420.0) * 100) / 100;
-  const pctVsAvg = Math.round(((projectedUtilityNextMonth - baselineMovingAvg3M) / baselineMovingAvg3M) * 100);
+  const utilForecast = backendAI?.forecasts?.utilities;
+  const baselineLastMonth = utilForecast?.baselines?.lastMonth ?? 0;
+  const baselineMovingAvg3M = utilForecast?.baselines?.movingAverage3Month ?? 0;
+  const projectedUtilityNextMonth = utilForecast?.predictedNextMonth ?? 0;
+  const statedRangeLower = utilForecast?.statedRange?.lower ?? 0;
+  const statedRangeUpper = utilForecast?.statedRange?.upper ?? 0;
+  const barMax = Math.max(baselineLastMonth, baselineMovingAvg3M, projectedUtilityNextMonth, 1);
   const plainForecastReason =
-    backendAI?.forecasts?.utilities?.plainLanguageExplanation ??
-    `Projected +${pctVsAvg}% higher than your 3-month average due to November winter geyser usage.`;
+    utilForecast?.plainLanguageExplanation ??
+    'Loading your flat’s live utility forecast...';
 
-  const topAnomaly = backendAI?.anomalies?.[0] ?? {
-    billTitle: 'PSPCL Electricity Spike (+37%)',
-    latestAmount: 4850.0,
-    usualAverage: 3532.0,
-    percentDiff: 37,
-    isolationScore: -0.142
-  };
+  const topAnomaly = backendAI?.anomalies?.[0] ?? null;
 
   // Receipt OCR state
   const fileInputRef = useRef(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [scannedResult, setScannedResult] = useState({
-    merchant: 'Reliance Smart Bazaar',
-    category: 'Groceries',
-    date: '2026-11-04',
-    total: 3428.25,
-    itemsCount: 7,
-    confidence: 99.2,
-    items: []
-  });
+  const [scannedResult, setScannedResult] = useState(null);
 
   const handleUploadReceipt = async (file) => {
     if (!file) return;
@@ -129,14 +115,14 @@ export default function AIInsightsView() {
       title: `${scannedResult.merchant} (${scannedResult.category})`,
       category: scannedResult.category,
       amount: scannedResult.total,
-      paidById: roommates[0]?.id,
+      paidById: authSession?.user?.id || roommates[0]?.id,
       date: scannedResult.date,
       notes: `Scanned with AI Receipt OCR (${scannedResult.itemsCount} items).`,
       splitWithIds: roommates.map((r) => r.id)
     });
   };
 
-  // Fair-Rent state
+  // Fair-Rent state (synced with live household roommates)
   const [roomSpecs, setRoomSpecs] = useState(() =>
     roommates.map((rm) => ({
       id: rm.id,
@@ -147,8 +133,20 @@ export default function AIInsightsView() {
     }))
   );
 
+  useEffect(() => {
+    setRoomSpecs(
+      roommates.map((rm) => ({
+        id: rm.id,
+        name: rm.name,
+        sqft: rm.roomSqFt || 180,
+        privateBath: rm.room?.toLowerCase().includes('master') || false,
+        balcony: rm.room?.toLowerCase().includes('balcony') || false
+      }))
+    );
+  }, [roommates, household?.id]);
+
   const computeFairSplit = () => {
-    const totalRent = household.monthlyRent || 30000;
+    const totalRent = Number(household?.monthlyRent || 0);
     const scores = roomSpecs.map((r) => r.sqft + (r.privateBath ? 60 : 0) + (r.balcony ? 35 : 0));
     const totalScore = Math.max(scores.reduce((a, b) => a + b, 0), 1);
     const rawPercents = scores.map((s) => Math.round((s / totalScore) * 100));
@@ -177,15 +175,43 @@ export default function AIInsightsView() {
     );
   };
 
-  // Mediator state
+  // Mediator state (uses live simplifiedDebts & pending bills)
+  const defaultPeer =
+    roommates.find((r) => r.id !== authSession?.user?.id)?.name || roommates[0]?.name || 'Roommate';
   const [conflictTone, setConflictTone] = useState('friendly');
-  const [targetRoommate, setTargetRoommate] = useState(roommates[1]?.name || 'Yuvraj Singh');
+  const [targetRoommate, setTargetRoommate] = useState(defaultPeer);
   const [copiedDraft, setCopiedDraft] = useState(false);
+
+  useEffect(() => {
+    if (roommates.length > 0 && !roommates.some((r) => r.name === targetRoommate)) {
+      setTargetRoommate(defaultPeer);
+    }
+  }, [roommates, defaultPeer, targetRoommate]);
+
+  const selectedPeerObj = roommates.find((r) => r.name === targetRoommate);
+  const peerDebt = selectedPeerObj
+    ? (simplifiedDebts || []).find((d) => d.from?.id === selectedPeerObj.id || d.fromId === selectedPeerObj.id)
+    : null;
+  const pendingBill = bills.find((b) => b.status !== 'paid');
+  const refTitle = pendingBill?.title || topAnomaly?.billTitle || 'shared utility bill';
+  const refTotal = Number(pendingBill?.amount || topAnomaly?.latestAmount || 0);
+  const refShare = peerDebt
+    ? Number(peerDebt.amount || 0)
+    : Math.round(refTotal / Math.max(roommates.length, 1));
+  const oweToName = peerDebt?.to?.name?.split(' ')[0] || 'the flat';
 
   const mediatorDraft =
     conflictTone === 'urgent'
-      ? `Hey ${targetRoommate.split(' ')[0]}, quick reminder that the PSPCL Electricity bill (₹4,850) is due soon. Please settle your ₹970 UPI share today so we avoid late fees.`
-      : `Hey ${targetRoommate.split(' ')[0]}! Hope your day is going well. Just a gentle ping about this month's shared utility split (₹970). Feel free to UPI whenever convenient!`;
+      ? peerDebt
+        ? `Hey ${targetRoommate.split(' ')[0]}, quick reminder that you owe ${oweToName} ${formatCurrency(refShare)} for shared flat expenses. Please settle via UPI today so we keep our ledger balanced.`
+        : refTotal > 0
+        ? `Hey ${targetRoommate.split(' ')[0]}, quick reminder that ${refTitle} (${formatCurrency(refTotal)}) is due soon. Please settle your ${formatCurrency(refShare)} UPI share today so we avoid late fees.`
+        : `Hey ${targetRoommate.split(' ')[0]}, quick reminder to settle your pending shared flat balance via UPI today.`
+      : peerDebt
+      ? `Hey ${targetRoommate.split(' ')[0]}! Hope your day is going well. Just a gentle ping about the ${formatCurrency(refShare)} balance owed to ${oweToName}. Feel free to UPI whenever convenient!`
+      : refTotal > 0
+      ? `Hey ${targetRoommate.split(' ')[0]}! Hope your day is going well. Just a gentle ping about ${refTitle} (${formatCurrency(refShare)} per person). Feel free to UPI whenever convenient!`
+      : `Hey ${targetRoommate.split(' ')[0]}! Hope your day is going well. Just a gentle ping about settling our shared expenses whenever convenient!`;
 
   const handleCopyDraft = () => {
     navigator.clipboard?.writeText(mediatorDraft).catch(() => {});
@@ -278,7 +304,7 @@ export default function AIInsightsView() {
                   { label: '3-Mo Average', value: baselineMovingAvg3M, highlight: false },
                   { label: 'AI Forecast', value: projectedUtilityNextMonth, highlight: true }
                 ].map((row) => {
-                  const widthPct = Math.min(100, Math.round((row.value / 6500) * 100));
+                  const widthPct = row.value > 0 ? Math.min(100, Math.round((row.value / barMax) * 100)) : 0;
                   return (
                     <div key={row.label} className="space-y-1.5">
                       <div className="flex items-center justify-between text-[13px]">
@@ -312,53 +338,78 @@ export default function AIInsightsView() {
           {/* Bottom 2-Column Split */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Left Card: Isolation Forest Anomaly Alert */}
-            <div className="rounded-2xl bg-orange-tint/45 border-[1.5px] border-signal-orange p-7 flex flex-col justify-between min-h-[260px]">
-              <div className="space-y-5">
-                <div className="flex items-center justify-between font-mono text-[11px] font-bold uppercase tracking-[0.06em]">
-                  <span className="inline-flex items-center gap-1.5 text-signal-orange">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    Anomaly Detected
-                  </span>
-                  <span className="text-ink-secondary">
-                    SCORE: {topAnomaly.isolationScore ?? -0.142}
-                  </span>
+            {topAnomaly ? (
+              <div className="rounded-2xl bg-orange-tint/45 border-[1.5px] border-signal-orange p-7 flex flex-col justify-between min-h-[260px]">
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between font-mono text-[11px] font-bold uppercase tracking-[0.06em]">
+                    <span className="inline-flex items-center gap-1.5 text-signal-orange">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {topAnomaly.isAnomaly ? 'Anomaly Detected' : 'Latest Utility Check'}
+                    </span>
+                    <span className="text-ink-secondary">
+                      SCORE: {topAnomaly.isolationScore ?? 0}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-secondary">
+                      Isolation Forest • {topAnomaly.category}
+                    </div>
+                    <h3 className="font-display text-[20px] font-bold text-ink-primary mt-1">
+                      {topAnomaly.billTitle} ({topAnomaly.percentDiff >= 0 ? `+${topAnomaly.percentDiff}` : topAnomaly.percentDiff}%)
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-6 pt-1">
+                    <div>
+                      <div className="text-[12px] text-ink-secondary">Latest</div>
+                      <div className="font-mono text-[20px] font-bold text-ink-primary mt-0.5">
+                        {formatCurrency(topAnomaly.latestAmount)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[12px] text-ink-secondary">Usual Avg</div>
+                      <div className="font-mono text-[20px] font-bold text-ink-secondary mt-0.5">
+                        {formatCurrency(topAnomaly.usualAverage)}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                <div>
+                <div className="pt-5">
+                  <button
+                    onClick={() => setActiveTab('bills')}
+                    className="inline-flex items-center gap-1.5 text-[13px] font-bold text-ink-primary hover:text-signal-orange transition-colors"
+                  >
+                    <span>Review Bill</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="swiss-card p-7 flex flex-col justify-between min-h-[260px]">
+                <div className="space-y-3">
                   <div className="font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-secondary">
                     Isolation Forest Anomaly Alert
                   </div>
-                  <h3 className="font-display text-[20px] font-bold text-ink-primary mt-1">
-                    {topAnomaly.billTitle}
+                  <h3 className="font-display text-[18px] font-bold text-ink-primary">
+                    No utility bills logged yet
                   </h3>
+                  <p className="text-[13px] text-ink-secondary leading-relaxed">
+                    Add Electricity, Water, Gas, or Internet bills on the Bills tab so Isolation Forest can track spikes and compare against your flat&apos;s usual average.
+                  </p>
                 </div>
-
-                <div className="grid grid-cols-2 gap-6 pt-1">
-                  <div>
-                    <div className="text-[12px] text-ink-secondary">Latest</div>
-                    <div className="font-mono text-[20px] font-bold text-ink-primary mt-0.5">
-                      {formatCurrency(topAnomaly.latestAmount)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[12px] text-ink-secondary">Usual Avg</div>
-                    <div className="font-mono text-[20px] font-bold text-ink-secondary mt-0.5">
-                      {formatCurrency(topAnomaly.usualAverage)}
-                    </div>
-                  </div>
+                <div className="pt-5">
+                  <button
+                    onClick={() => setActiveTab('bills')}
+                    className="inline-flex items-center gap-1.5 text-[13px] font-bold text-ink-primary hover:text-signal-orange transition-colors"
+                  >
+                    <span>Go to Bills</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-
-              <div className="pt-5">
-                <button
-                  onClick={() => setActiveTab('bills')}
-                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-ink-primary hover:text-signal-orange transition-colors"
-                >
-                  <span>Review Bill</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+            )}
 
             {/* Right Card: AI Receipt OCR Scanner */}
             <div className="swiss-card p-7 flex flex-col justify-between min-h-[260px]">
@@ -472,7 +523,7 @@ export default function AIInsightsView() {
                 Weighted Fair-Rent Calculator
               </h2>
               <p className="text-[13px] text-ink-secondary mt-1">
-                Adjust room sq.ft. and amenities to compute an objective split of {formatCurrency(household.monthlyRent || 30000)}.
+                Adjust room sq.ft. and amenities to compute an objective split of {formatCurrency(household?.monthlyRent || 0)}.
               </p>
             </div>
             <button

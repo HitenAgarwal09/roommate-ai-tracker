@@ -1222,6 +1222,7 @@ def delete_pantry_item(
 def get_explainable_ai_insights(
     winterColdSnap: bool = True,
     acUsageLevel: str = "Moderate",
+    householdId: Optional[str] = None,
     db: Session = Depends(get_db),
     current_member: Member = Depends(get_current_member),
 ):
@@ -1232,59 +1233,145 @@ def get_explainable_ai_insights(
     3. Category spending breakdown (R8)
     4. Fair chore rotation recommendation (Section 9.7)
     """
+    target_house_id = current_member.household_id or householdId or "house-101"
+    members = [serialize_member(m) for m in db.query(Member).filter(Member.household_id == target_house_id).all()]
+    chores = [serialize_chore(c) for c in db.query(Chore).filter(Chore.household_id == target_house_id).all()]
+    bills = [serialize_bill(b) for b in db.query(Bill).filter(Bill.household_id == target_house_id).all()]
+    expenses = [serialize_expense(e) for e in db.query(Expense).filter(Expense.household_id == target_house_id).all()]
+
     weather_adj = (850.0 if winterColdSnap else 0.0) + (
         650.0 if acUsageLevel == "High" else (-400.0 if "Low" in acUsageLevel else 0.0)
     )
 
-    utility_history = [
-        {"month": "Jun 2026", "cost": 5200.0},
-        {"month": "Jul 2026", "cost": 6150.0},
-        {"month": "Aug 2026", "cost": 5800.0},
-        {"month": "Sep 2026", "cost": 4650.0},
-        {"month": "Oct 2026", "cost": 4120.0},
-        {"month": "Nov 2026", "cost": 4850.0},
-    ]
-    grocery_history = [
-        {"month": "Jun 2026", "cost": 8200.0},
-        {"month": "Jul 2026", "cost": 8650.0},
-        {"month": "Aug 2026", "cost": 7950.0},
-        {"month": "Sep 2026", "cost": 8800.0},
-        {"month": "Oct 2026", "cost": 8400.0},
-        {"month": "Nov 2026", "cost": 9100.0},
-    ]
+    if target_house_id == "house-101":
+        utility_history = [
+            {"month": "Jun 2026", "cost": 5200.0},
+            {"month": "Jul 2026", "cost": 6150.0},
+            {"month": "Aug 2026", "cost": 5800.0},
+            {"month": "Sep 2026", "cost": 4650.0},
+            {"month": "Oct 2026", "cost": 4120.0},
+            {"month": "Nov 2026", "cost": 4850.0},
+        ]
+        grocery_history = [
+            {"month": "Jun 2026", "cost": 8200.0},
+            {"month": "Jul 2026", "cost": 8650.0},
+            {"month": "Aug 2026", "cost": 7950.0},
+            {"month": "Sep 2026", "cost": 8800.0},
+            {"month": "Oct 2026", "cost": 8400.0},
+            {"month": "Nov 2026", "cost": 9100.0},
+        ]
+        utility_forecast = forecast_category_with_baselines(
+            "Utilities (PSPCL Electricity, Indane Gas & Water)", utility_history, weather_adjustment=weather_adj
+        )
+        utility_forecast["hasRealData"] = True
+        grocery_forecast = forecast_category_with_baselines(
+            "Shared Ration, Groceries & Household Supplies", grocery_history, weather_adjustment=0.0
+        )
+        anomalies = [
+            detect_category_anomalies(
+                category="Electricity",
+                historical_amounts=[3450.0, 3600.0, 3720.0, 3510.0, 3380.0],
+                latest_amount=4850.00,
+                latest_title="PSPCL Electricity & Power Bill (Nov 2026)",
+            ),
+            detect_category_anomalies(
+                category="Gas & Heating",
+                historical_amounts=[780.0, 760.0, 790.0, 810.0, 800.0],
+                latest_amount=1120.00,
+                latest_title="Indane LPG Cylinder Refill & Piped Gas (Nov 2026)",
+            ),
+            detect_category_anomalies(
+                category="Water & Sewage",
+                historical_amounts=[820.0, 860.0, 840.0, 810.0, 835.0],
+                latest_amount=850.00,
+                latest_title="Municipal Water & RO Maintenance (Nov 2026)",
+            ),
+        ]
+    else:
+        # Build real monthly series from the household's actual Supabase bills & expenses
+        util_monthly: dict[str, float] = {}
+        for b in bills:
+            if b["category"] == "Rent":
+                continue
+            ym = (b.get("dueDate") or "")[:7] or datetime.now(timezone.utc).strftime("%Y-%m")
+            util_monthly[ym] = util_monthly.get(ym, 0.0) + float(b["amount"])
+        for e in expenses:
+            if e["category"] == "Utilities":
+                ym = (e.get("date") or "")[:7] or datetime.now(timezone.utc).strftime("%Y-%m")
+                util_monthly[ym] = util_monthly.get(ym, 0.0) + float(e["amount"])
 
-    utility_forecast = forecast_category_with_baselines(
-        "Utilities (PSPCL Electricity, Indane Gas & Water)", utility_history, weather_adjustment=weather_adj
-    )
-    grocery_forecast = forecast_category_with_baselines(
-        "Shared Ration, Groceries & Household Supplies", grocery_history, weather_adjustment=0.0
-    )
+        utility_history = [{"month": m, "cost": round(util_monthly[m], 2)} for m in sorted(util_monthly.keys())]
 
-    anomalies = [
-        detect_category_anomalies(
-            category="Electricity",
-            historical_amounts=[3450.0, 3600.0, 3720.0, 3510.0, 3380.0],
-            latest_amount=4850.00,
-            latest_title="PSPCL Electricity & Power Bill (Nov 2026)",
-        ),
-        detect_category_anomalies(
-            category="Gas & Heating",
-            historical_amounts=[780.0, 760.0, 790.0, 810.0, 800.0],
-            latest_amount=1120.00,
-            latest_title="Indane LPG Cylinder Refill & Piped Gas (Nov 2026)",
-        ),
-        detect_category_anomalies(
-            category="Water & Sewage",
-            historical_amounts=[820.0, 860.0, 840.0, 810.0, 835.0],
-            latest_amount=850.00,
-            latest_title="Municipal Water & RO Maintenance (Nov 2026)",
-        ),
-    ]
+        if utility_history:
+            utility_forecast = forecast_category_with_baselines(
+                "Household Utilities", utility_history, weather_adjustment=weather_adj
+            )
+            utility_forecast["hasRealData"] = True
+            if len(utility_history) < 2:
+                utility_forecast["confidenceLevel"] = (
+                    f"Early Estimate ({len(utility_history)} month logged — add more monthly bills for trend accuracy)"
+                )
+        else:
+            utility_forecast = {
+                "category": "Household Utilities",
+                "modelName": "Decomposable Trend & Seasonality vs. Simple Baselines",
+                "predictedNextMonth": 0.0,
+                "statedRange": {"lower": 0.0, "upper": 0.0},
+                "baselines": {"lastMonth": 0.0, "movingAverage3Month": 0.0},
+                "history": [],
+                "hasRealData": False,
+                "confidenceLevel": "No utility history yet",
+                "plainLanguageExplanation": (
+                    "No utility bills recorded yet for this flat. Add Electricity, Water, Gas, or Internet bills "
+                    "on the Bills page to generate a live forecast."
+                ),
+            }
 
-    members = [serialize_member(m) for m in db.query(Member).all()]
-    chores = [serialize_chore(c) for c in db.query(Chore).all()]
-    bills = [serialize_bill(b) for b in db.query(Bill).all()]
-    expenses = [serialize_expense(e) for e in db.query(Expense).all()]
+        groc_monthly: dict[str, float] = {}
+        for e in expenses:
+            if e["category"] in ("Groceries", "Household"):
+                ym = (e.get("date") or "")[:7] or datetime.now(timezone.utc).strftime("%Y-%m")
+                groc_monthly[ym] = groc_monthly.get(ym, 0.0) + float(e["amount"])
+        grocery_history = [{"month": m, "cost": round(groc_monthly[m], 2)} for m in sorted(groc_monthly.keys())]
+        if grocery_history:
+            grocery_forecast = forecast_category_with_baselines(
+                "Shared Groceries & Household Supplies", grocery_history, weather_adjustment=0.0
+            )
+        else:
+            grocery_forecast = {
+                "category": "Shared Groceries & Household Supplies",
+                "modelName": "Decomposable Trend & Seasonality vs. Simple Baselines",
+                "predictedNextMonth": 0.0,
+                "statedRange": {"lower": 0.0, "upper": 0.0},
+                "baselines": {"lastMonth": 0.0, "movingAverage3Month": 0.0},
+                "history": [],
+                "confidenceLevel": "No grocery history yet",
+                "plainLanguageExplanation": "No grocery or household expenses recorded yet.",
+            }
+
+        # Real Isolation Forest anomaly detection on this household's non-Rent utility bills by category
+        by_cat: dict[str, list[dict]] = {}
+        for b in sorted(bills, key=lambda x: x.get("dueDate") or ""):
+            if b["category"] == "Rent":
+                continue
+            by_cat.setdefault(b["category"], []).append(b)
+
+        anomalies = []
+        for cat, cat_bills in by_cat.items():
+            amounts = [float(b["amount"]) for b in cat_bills if float(b["amount"]) > 0]
+            if not amounts:
+                continue
+            hist = amounts[:-1] if len(amounts) > 1 else amounts
+            latest = cat_bills[-1]
+            anomalies.append(
+                detect_category_anomalies(
+                    category=cat,
+                    historical_amounts=hist,
+                    latest_amount=float(latest["amount"]),
+                    latest_title=latest["title"],
+                )
+            )
+        anomalies.sort(key=lambda a: (not a["isAnomaly"], -abs(a["percentDiff"])))
 
     # Category spending breakdown (Requirement R8)
     category_totals = {}
