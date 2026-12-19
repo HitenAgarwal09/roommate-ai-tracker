@@ -12,6 +12,7 @@ export default function SettleUpModal({ isOpen, onClose, initialData = null }) {
   const [method, setMethod] = useState('GPay / UPI');
 
   useEffect(() => {
+    if (!isOpen) return;
     const startFrom = resolveId(initialData?.fromId || initialData?.from) || currentUser.id;
     setFromId(startFrom);
     const targetTo = resolveId(initialData?.toId || initialData?.to);
@@ -22,7 +23,7 @@ export default function SettleUpModal({ isOpen, onClose, initialData = null }) {
       setToId(other ? other.id : '');
     }
     setAmount(initialData?.amount ? String(initialData.amount) : '');
-  }, [initialData, isOpen, currentUser.id, roommates]);
+  }, [initialData, isOpen, currentUser.id]);
 
   if (!isOpen) return null;
 

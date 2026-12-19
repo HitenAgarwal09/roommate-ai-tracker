@@ -7,11 +7,10 @@ export default function SwapChoreModal({ isOpen, onClose, chore }) {
   const [targetRoommateId, setTargetRoommateId] = useState('');
 
   useEffect(() => {
-    if (chore) {
-      const other = roommates.find(r => r.id !== chore.assignedRoommateId);
-      setTargetRoommateId(other ? other.id : '');
-    }
-  }, [chore, roommates]);
+    if (!isOpen || !chore) return;
+    const other = roommates.find(r => r.id !== chore.assignedRoommateId);
+    setTargetRoommateId(other ? other.id : '');
+  }, [chore, isOpen]);
 
   if (!isOpen || !chore) return null;
 

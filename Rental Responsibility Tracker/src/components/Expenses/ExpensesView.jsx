@@ -245,7 +245,12 @@ export default function ExpensesView({ onOpenAddExpense, onOpenEditExpense }) {
                   >
                     [{log.action || 'EVENT'}]
                   </span>
-                  <span className="text-ink-primary">• {log.details || log.message}</span>
+                  <span className="text-ink-primary">
+                    • {log.summary || log.details || log.message || `${log.entityType || 'Record'} ${String(log.action || 'updated').toLowerCase()}`}
+                    {log.actorName ? (
+                      <span className="text-ink-secondary"> — by {log.actorName}</span>
+                    ) : null}
+                  </span>
                 </div>
                 <span className="font-mono text-[11px] text-ink-secondary shrink-0">
                   {log.timestamp ? formatDate(log.timestamp) : 'Recent'}

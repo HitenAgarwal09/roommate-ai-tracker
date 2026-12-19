@@ -19,6 +19,7 @@ export default function AddExpenseModal({ isOpen, onClose, initialExpense = null
   const [customWeights, setCustomWeights] = useState({});
 
   useEffect(() => {
+    if (!isOpen) return;
     if (initialExpense) {
       setTitle(initialExpense.title || '');
       setCategory(initialExpense.category || 'Groceries');
@@ -47,7 +48,7 @@ export default function AddExpenseModal({ isOpen, onClose, initialExpense = null
       setSelectedRoommateIds(roommates.map(r => r.id));
       setCustomWeights(Object.fromEntries(roommates.map(r => [r.id, r.rentSharePercent || 25])));
     }
-  }, [initialExpense, isOpen, accountOwner.id, roommates]);
+  }, [initialExpense, isOpen, accountOwner.id]);
 
   if (!isOpen) return null;
 
