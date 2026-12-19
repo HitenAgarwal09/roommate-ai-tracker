@@ -87,27 +87,7 @@ export default function RentUtilitiesView({ onOpenAddBill }) {
     'bg-ink-secondary/75'
   ];
 
-  const reminderRows =
-    reminders && reminders.length > 0
-      ? reminders.slice(0, 3)
-      : [
-          {
-            id: 'rem-1',
-            roommateName: roommates[1]?.name || 'Yuvraj Singh',
-            billTitle: 'PSPCL Electricity',
-            lagDays: '+3.2 days',
-            strategy: 'Adaptive Early Alert (5d before due)',
-            urgent: true
-          },
-          {
-            id: 'rem-2',
-            roommateName: roommates[3]?.name || 'Vaibhav Chandra',
-            billTitle: 'Indane LPG Gas',
-            lagDays: '-0.5 days',
-            strategy: 'On-Time Payer (2d before due)',
-            urgent: false
-          }
-        ];
+  const reminderRows = Array.isArray(reminders) ? reminders.slice(0, 4) : [];
 
   return (
     <div className="space-y-7">
@@ -227,27 +207,43 @@ export default function RentUtilitiesView({ onOpenAddBill }) {
             </div>
 
             <div className="divide-y divide-border-hairline mt-2">
-              {reminderRows.map((item, idx) => (
-                <div key={item.id || idx} className="py-4 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-semibold text-ink-primary truncate">
-                      {item.roommateName || item.memberName} • {item.billTitle || item.bill || 'Utility'}
-                    </p>
-                    <p className="font-mono text-[11px] text-ink-secondary mt-0.5">
-                      Avg. settlement lag: {item.lagDays || '+1.0 days'}
-                    </p>
-                  </div>
-                  <span
-                    className={`font-mono text-[11px] font-semibold px-2.5 py-1 rounded-md shrink-0 ${
-                      item.urgent || item.tone === 'early'
-                        ? 'bg-orange-tint text-signal-orange border border-signal-orange/30'
-                        : 'bg-surface-muted text-ink-primary'
-                    }`}
-                  >
-                    {item.strategy || item.message || 'Adaptive Alert'}
-                  </span>
+              {reminderRows.length === 0 ? (
+                <div className="py-8 text-center text-[13px] text-ink-secondary">
+                  All bills in {household.name} are settled — no pending reminders right now.
                 </div>
-              ))}
+              ) : (
+                reminderRows.map((item, idx) => {
+                  const delayDays = Number(item.avgPaymentDelayDays || 0);
+                  const lagFormatted = delayDays >= 0 ? `+${delayDays}` : `${delayDays}`;
+                  const isUrgent =
+                    item.urgency?.startsWith('High') ||
+                    item.urgency?.includes('Adaptive');
+                  const badgeText = item.urgency
+                    ? `${item.urgency} (${item.recommendedLeadDays ?? 2}d lead)`
+                    : 'Standard (2d lead)';
+                  return (
+                    <div key={item.id || idx} className="py-4 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-ink-primary truncate">
+                          {item.memberName || item.roommateName} • {item.billTitle}
+                        </p>
+                        <p className="font-mono text-[11px] text-ink-secondary mt-0.5">
+                          Avg. settlement lag: {lagFormatted} days
+                        </p>
+                      </div>
+                      <span
+                        className={`font-mono text-[11px] font-semibold px-2.5 py-1 rounded-md shrink-0 ${
+                          isUrgent
+                            ? 'bg-orange-tint text-signal-orange border border-signal-orange/30'
+                            : 'bg-surface-muted text-ink-primary'
+                        }`}
+                      >
+                        {badgeText}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
 
