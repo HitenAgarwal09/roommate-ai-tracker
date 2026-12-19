@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   ChefHat,
@@ -104,6 +104,128 @@ export default function SustainabilityView() {
 
   const mealSuggestion = suggestMealFromPantry();
 
+  // Fetch live recipe from TheMealDB API based on soonest-expiring pantry items
+  const [mealDbRecipe, setMealDbRecipe] = useState(null);
+  const [mealDbLoading, setMealDbLoading] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(false);
+
+  const pantryKey = sortedPantry.map((i) => `${i.id}:${i.name}:${i.expiresOn}`).join('|');
+
+  useEffect(() => {
+    if (sortedPantry.length === 0) {
+      setMealDbRecipe(null);
+      return;
+    }
+
+    let cancelled = false;
+    const stopWords = new Set([
+      'fresh', 'amul', 'mother', 'dairy', 'organic', 'pack', 'bundle', 'bottle',
+      'box', 'bag', 'malai', 'brown', 'white', 'whole', 'raw', 'kg', 'gm', 'g',
+      'ml', 'l', 'ltr', 'liter', 'pcs', 'piece', 'pieces', 'dozen'
+    ]);
+    const synonymMap = {
+      palak: 'spinach',
+      aloo: 'potato',
+      potatoes: 'potato',
+      tamatar: 'tomato',
+      tomatoes: 'tomato',
+      pyaz: 'onion',
+      onions: 'onion',
+      gobhi: 'cauliflower',
+      paneer: 'cheese',
+      chawal: 'rice',
+      anda: 'egg',
+      eggs: 'egg',
+      murgh: 'chicken',
+      dahi: 'yogurt',
+      curd: 'yogurt'
+    };
+
+    const candidates = [];
+    for (const item of sortedPantry.slice(0, 3)) {
+      const words = item.name
+        .toLowerCase()
+        .replace(/[^a-z\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !stopWords.has(w));
+      for (const w of words) {
+        const mapped = synonymMap[w] || w;
+        if (!candidates.includes(mapped)) candidates.push(mapped);
+      }
+    }
+
+    const fetchFromMealDb = async () => {
+      setMealDbLoading(true);
+      try {
+        let matchedMeal = null;
+        let matchedIngredient = candidates[0] || '';
+
+        for (const ing of candidates.slice(0, 4)) {
+          const res = await fetch(
+            `https://www.themealdb.com/api/json/v1/1/filter.php?i=${encodeURIComponent(ing)}`
+          );
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (Array.isArray(data?.meals) && data.meals.length > 0) {
+            matchedMeal = data.meals[0];
+            matchedIngredient = ing;
+            break;
+          }
+        }
+
+        if (!matchedMeal && candidates[0]) {
+          const res = await fetch(
+            `https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(candidates[0])}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data?.meals) && data.meals.length > 0) {
+              matchedMeal = data.meals[0];
+              matchedIngredient = candidates[0];
+            }
+          }
+        }
+
+        if (!matchedMeal) {
+          if (!cancelled) setMealDbRecipe(null);
+          return;
+        }
+
+        let details = matchedMeal;
+        if (!matchedMeal.strInstructions && matchedMeal.idMeal) {
+          const detailRes = await fetch(
+            `https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(matchedMeal.idMeal)}`
+          );
+          if (detailRes.ok) {
+            const detailData = await detailRes.json();
+            if (detailData?.meals?.[0]) details = detailData.meals[0];
+          }
+        }
+
+        if (!cancelled) {
+          setMealDbRecipe({
+            id: details.idMeal,
+            title: details.strMeal,
+            thumb: details.strMealThumb,
+            category: details.strCategory,
+            area: details.strArea,
+            instructions: details.strInstructions,
+            matchedIngredient
+          });
+        }
+      } catch {
+        if (!cancelled) setMealDbRecipe(null);
+      } finally {
+        if (!cancelled) setMealDbLoading(false);
+      }
+    };
+
+    fetchFromMealDb();
+    return () => {
+      cancelled = true;
+    };
+  }, [pantryKey]);
+
   // 2. Live Resource Benchmarks from household bills & chores (no static demo values)
   const electricitySpend = bills
     .filter((b) => b.category?.toLowerCase().includes('electric'))
@@ -141,45 +263,88 @@ export default function SustainabilityView() {
   return (
     <div className="space-y-6">
       {/* Top AI Zero-Waste Chef Banner */}
-      <div className="swiss-card p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-secondary">
-              SDG 12 • Zero-Waste Chef
-            </span>
-            {mealSuggestion.hasItems && (
-              <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded bg-surface-muted border border-border-hairline text-ink-primary">
-                Pantry Match: {mealSuggestion.matchPct}%
-              </span>
+      <div className="swiss-card p-6 sm:p-7 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            {mealDbRecipe?.thumb && (
+              <img
+                src={mealDbRecipe.thumb}
+                alt={mealDbRecipe.title}
+                className="w-16 h-16 rounded-xl object-cover border border-ink-primary shrink-0 hidden sm:block"
+              />
             )}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-secondary">
+                  SDG 12 • Zero-Waste Chef
+                </span>
+                {mealDbLoading ? (
+                  <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded bg-surface-muted border border-border-hairline text-ink-secondary">
+                    Searching TheMealDB...
+                  </span>
+                ) : mealDbRecipe ? (
+                  <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded bg-orange-tint border border-signal-orange/30 text-signal-orange">
+                    TheMealDB Live • {mealDbRecipe.area || 'Global'} {mealDbRecipe.category || 'Recipe'}
+                  </span>
+                ) : (
+                  mealSuggestion.hasItems && (
+                    <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded bg-surface-muted border border-border-hairline text-ink-primary">
+                      Pantry Match: {mealSuggestion.matchPct}%
+                    </span>
+                  )
+                )}
+              </div>
+
+              <h1 className="font-display text-[20px] sm:text-[22px] font-bold text-ink-primary">
+                {mealDbRecipe ? mealDbRecipe.title : mealSuggestion.title}
+              </h1>
+              <p className="text-[13px] text-ink-secondary">
+                {mealDbRecipe
+                  ? `Matched from your soonest-expiring pantry ingredient (${mealDbRecipe.matchedIngredient}) via TheMealDB API.`
+                  : mealSuggestion.subtitle}
+              </p>
+            </div>
           </div>
 
-          <h1 className="font-display text-[20px] sm:text-[22px] font-bold text-ink-primary">
-            {mealSuggestion.title}
-          </h1>
-          <p className="text-[13px] text-ink-secondary">
-            {mealSuggestion.subtitle}
-          </p>
+          {mealSuggestion.hasItems ? (
+            <div className="flex items-center gap-2.5 self-start md:self-auto shrink-0">
+              {mealDbRecipe?.instructions && (
+                <button
+                  type="button"
+                  onClick={() => setShowInstructions((prev) => !prev)}
+                  className="px-4 py-2.5 rounded-xl border border-border-hairline bg-canvas-bg hover:border-ink-primary text-[13px] font-semibold text-ink-primary transition-colors"
+                >
+                  {showInstructions ? 'Hide Steps' : 'View Recipe'}
+                </button>
+              )}
+              <button
+                onClick={() =>
+                  showToast(
+                    `Pinned "${mealDbRecipe ? mealDbRecipe.title : mealSuggestion.title}" for tonight!`,
+                    'success'
+                  )
+                }
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-card border-[1.5px] border-ink-primary shadow-[3px_3px_0px_#111111] hover:bg-signal-orange hover:text-white text-[13px] font-semibold text-ink-primary transition-colors"
+              >
+                <ChefHat className="w-4 h-4" />
+                <span>Cook This Tonight</span>
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setIsAddOpen(true)}
+              className="swiss-btn-orange inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-semibold self-start md:self-auto shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Pantry Item</span>
+            </button>
+          )}
         </div>
 
-        {mealSuggestion.hasItems ? (
-          <button
-            onClick={() =>
-              showToast(`Pinned "${mealSuggestion.title}" for tonight!`, 'success')
-            }
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-card border-[1.5px] border-ink-primary shadow-[3px_3px_0px_#111111] hover:bg-signal-orange hover:text-white text-[13px] font-semibold text-ink-primary transition-colors self-start md:self-auto shrink-0"
-          >
-            <ChefHat className="w-4 h-4" />
-            <span>Cook This Tonight</span>
-          </button>
-        ) : (
-          <button
-            onClick={() => setIsAddOpen(true)}
-            className="swiss-btn-orange inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-semibold self-start md:self-auto shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Pantry Item</span>
-          </button>
+        {showInstructions && mealDbRecipe?.instructions && (
+          <div className="pt-4 border-t border-border-hairline text-[13px] text-ink-secondary leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto">
+            {mealDbRecipe.instructions}
+          </div>
         )}
       </div>
 
